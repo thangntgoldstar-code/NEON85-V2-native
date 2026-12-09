@@ -1,0 +1,89 @@
+#pragma once
+
+#include <GLES2/gl2.h>
+#include <string>
+#include "nanovg.h"
+#include "types.hpp"
+
+struct NVGLUframebuffer;
+
+namespace neon85 {
+
+struct FontSet {
+  int orbitronBold = -1;
+  int orbitronExtra = -1;
+  int chakraMedium = -1;
+  int chakraSemi = -1;
+  int chakraBold = -1;
+  int monoSemi = -1;
+  int jakartaMedium = -1;
+  int jakartaSemi = -1;
+};
+
+class GlEffects {
+ public:
+  bool init(NVGcontext* vg, const std::string& appDir);
+  void shutdown();
+
+  // Pass 1: Render backdrop scene into sceneFbo (1280x720)
+  void beginSceneCapture();
+  void endSceneCapture(NVGcontext* vg);
+
+  // Generates 2-pass Gaussian blur into blurFboB (for frosted glass UI blur & soft backdrops)
+  void updateBlurTexture(int blurRadiusPasses = 2);
+
+  // Draws the captured sceneFbo fullscreen to default framebuffer (0)
+  void bindSceneForUiOverlay();
+  void blitSceneToScreen(int vx = 0, int vy = 0, int vw = SCREEN_W, int vh = SCREEN_H);
+
+  // Soft-blur utility for fluid / bubbles backdrop layers (Gaussian multi-pass)
+  void beginAuxBlurCapture();
+  void endAuxBlurCaptureAndDraw(NVGcontext* vg, int passes, float alpha = 1.0f);
+
+  // Final pass: full-screen CRT scanline & elliptical vignette over everything
+  void drawCrtScanlinesOverlay(int vx = 0, int vy = 0, int vw = SCREEN_W, int vh = SCREEN_H);
+
+  // Glassmorphism & neon UI helpers using live blurred backdrop
+  void drawFrostedPanel(NVGcontext* vg, float x, float y, float w, float h, float radius,
+                        ColorRGBA tintColor, ColorRGBA borderColor, float borderWidth = 1.0f,
+                        float topSheenAlpha = 0.09f, ColorRGBA shadowGlow = {0, 0, 0, 0},
+                        float shadowSpread = 0.0f);
+
+  void drawNeonGlowBox(NVGcontext* vg, float x, float y, float w, float h, float radius,
+                       ColorRGBA glowColor, float spread, float baseAlpha);
+
+  void drawFocusOutline(NVGcontext* vg, float x, float y, float w, float h, float radius,
+                        float alpha = 0.88f);
+
+  void drawGradientButton(NVGcontext* vg, float x, float y, float w, float h, float radius,
+                          ColorRGBA startCol, ColorRGBA endCol, ColorRGBA borderCol,
+                          float borderWidth, ColorRGBA glowCol, float glowSpread);
+
+  // Text helpers with soft neon glow halos
+  void drawGlowText(NVGcontext* vg, float x, float y, const char* text,
+                    ColorRGBA textCol, ColorRGBA glowCol1, float blur1,
+                    ColorRGBA glowCol2, float blur2);
+
+  const FontSet& fonts() const { return fonts_; }
+  int blurImageHandle() const;
+
+ private:
+  bool compileShaders();
+  void drawTexturedQuad(GLuint prog, GLuint tex, float uStepX, float uStepY,
+                        float keepAlpha, float flipY, float alpha);
+
+  NVGcontext* vg_ = nullptr;
+  NVGLUframebuffer* sceneFb_ = nullptr;
+  NVGLUframebuffer* blurFbA_ = nullptr;
+  NVGLUframebuffer* blurFbB_ = nullptr;
+  NVGLUframebuffer* auxFb_ = nullptr;
+
+  GLuint quadVbo_ = 0;
+  GLuint progBlit_ = 0;
+  GLuint progBlur_ = 0;
+  GLuint progCrt_ = 0;
+
+  FontSet fonts_{};
+};
+
+} // namespace neon85

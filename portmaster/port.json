@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "name": "neon85.zip",
+  "items": [
+    "NEON85.sh",
+    "NEON85"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "NEON85 Synthwave Clock",
+    "porter": "NEON85 X55",
+    "desc": "Dong ho full-screen phong cach 80s neon synthwave toi uu rieng cho Powkiddy X55 (ROCKNIX / PortMaster).",
+    "genres": [
+      "other"
+    ],
+    "runtime": null,
+    "reqs": [],
+    "arch": [
+      "aarch64"
+    ]
+  }
+}

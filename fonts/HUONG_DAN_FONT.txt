@@ -1,0 +1,29 @@
+HƯỚNG DẪN CÀI FONT CHUẨN ĐỂ HIỂN THỊ GIỐNG 100% BẢN WEB
+======================================================
+
+Bản C++ sử dụng đúng 4 họ font của bản web để giữ nguyên hình dáng số đồng hồ 80s,
+kính mờ hiện đại và tiếng Việt có dấu sắc nét.
+
+Hãy tải 4 bộ font miễn phí trên Google Fonts (fonts.google.com) và giải nén,
+sau đó copy ĐÚNG tên các file .ttf dưới đây vào chính thư mục "fonts/" này:
+
+1. Orbitron (dùng cho số đồng hồ Neon, Lịch Lật, Đồng hồ Kim, Ma Trận):
+   - Orbitron-Bold.ttf
+   - Orbitron-ExtraBold.ttf
+
+2. Chakra Petch (dùng cho đồng hồ Kính Đôi, Thủy Tinh, Thanh Rơi, tiêu đề):
+   - ChakraPetch-Medium.ttf
+   - ChakraPetch-SemiBold.ttf
+   - ChakraPetch-Bold.ttf
+
+3. JetBrains Mono (dùng cho số giây, giờ quốc tế, đồng hồ bấm giờ, nhãn kỹ thuật):
+   - JetBrainsMono-SemiBold.ttf
+
+4. Plus Jakarta Sans (dùng cho toàn bộ menu tiếng Việt, lịch âm, thời tiết):
+   - PlusJakartaSans-Medium.ttf
+   - PlusJakartaSans-SemiBold.ttf
+
+LƯU Ý QUAN TRỌNG:
+- Phải giữ đúng tên file chính xác như trên (phân biệt chữ hoa/thường trên Linux).
+- Nếu thiếu một trong các file trên, app sẽ tự động tìm font dự phòng trong thư mục
+  hoặc font hệ thống ROCKNIX (DejaVuSans.ttf), nhưng có đủ 8 file trên sẽ đẹp chuẩn 100% như bản web.
