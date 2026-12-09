@@ -1,0 +1,59 @@
+name: Build NEON85 X55 PortMaster (ARM64)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-x55-aarch64:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure ARM64 multiarch apt repositories
+        run: |
+          sudo dpkg --add-architecture arm64
+          CODENAME=$(lsb_release -cs)
+          sudo bash -c "cat > /etc/apt/sources.list <<EOF
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ ${CODENAME} main restricted universe multiverse
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ ${CODENAME}-updates main restricted universe multiverse
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu/ ${CODENAME}-security main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports/ ${CODENAME} main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports/ ${CODENAME}-updates main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports/ ${CODENAME}-security main restricted universe multiverse
+          EOF"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config zip \
+            g++-aarch64-linux-gnu gcc-aarch64-linux-gnu \
+            libsdl2-dev:arm64 libsdl2-mixer-dev:arm64 libgles2-mesa-dev:arm64
+
+      - name: Cross-compile NEON85 for Powkiddy X55 (aarch64)
+        run: |
+          export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
+          export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          cmake -B build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+            -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_FIND_ROOT_PATH=/usr/aarch64-linux-gnu \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+            -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+            -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+          cmake --build build -j"$(nproc)"
+
+      - name: Package PortMaster ZIP for ROCKNIX
+        run: |
+          chmod +x portmaster/NEON85.sh portmaster/package_portmaster.sh
+          ./portmaster/package_portmaster.sh build/neon85 dist
+
+      - name: Upload PortMaster Package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEON85-X55-PortMaster
+          path: dist/NEON85-X55-PortMaster.zip
