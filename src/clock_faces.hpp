@@ -98,6 +98,7 @@ class ClockFacesRenderer {
   DigitSlotAnim fallingSlots_[6]{};
   DigitSlotAnim minimalSlots_[4]{};
   FlipAnim flipCards_[3]{};
+  float activeRenderAlpha_ = 1.0f;
 };
 
 } // namespace neon85

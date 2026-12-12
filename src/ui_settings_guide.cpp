@@ -47,10 +47,10 @@ const GuideSection kModeSections[7] = {
         {"A / Y", "A bật/tắt Nhạc nền & Âm thanh · Y bật/tắt Tiết kiệm pin (Eco)"},
     }},
     {"Lịch Vạn Niên (Âm · Dương)", 4, {
-        {"↑ ↓ ← →", "Di chuyển chọn ngày trên lịch tháng (tự động đổi tháng)"},
-        {"X", "Chuyển nhanh sang tháng tiếp theo"},
-        {"A hoặc Y", "Quay về ngày Hôm nay"},
-        {"B", "Quay lại màn hình Đồng hồ"},
+        {"↑ ↓ ← →", "Chọn ngày / tháng / năm theo lưới (3 chế độ lịch)"},
+        {"X", "Bật/tắt mũi tên tiến lùi trên tiêu đề lịch"},
+        {"Y", "Đổi 3 chế độ: Lịch tháng → Năm → Thập kỷ (30 năm)"},
+        {"A / B", "A về ngày Hôm nay · B quay lại Đồng hồ"},
     }},
     {"Bấm giờ (Stopwatch)", 4, {
         {"A", "Bắt đầu / Tạm dừng bấm giờ"},
@@ -212,7 +212,7 @@ float drawToggleRow(NVGcontext* vg, GlEffects& gfx, AppRuntime& app,
                        {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.32f},
                        {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.20f},
                        1.0f, 0.06f);
-  if (focused) gfx.drawFocusOutline(vg, x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f, 13.0f, 0.90f);
+  if (focused) gfx.drawFocusOutline(vg, x - 1.5f, y - 1.5f, w + 3.0f, h + 3.0f, 13.0f, 0.90f, theme.primary);
 
   drawIcon(vg, icon, x + 22.0f, y + 22.0f, 16.0f, iconCol);
 
@@ -360,7 +360,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
       bool foc = registerNavGeom(y, ch);
       auto cb = navItems[navIdx - 1].onActivate;
       drawGlassButton(vg, gfx, cx, y, cw, ch, 11.0f, theme, false, false, act, false, app.settings.ecoMode);
-      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f);
+      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f, theme.primary);
 
       nvgFontFaceId(vg, f.jakartaSemi);
       nvgFontSize(vg, 12.0f);
@@ -394,7 +394,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
       bool foc = registerNavGeom(y, ch);
       auto cb = navItems[navIdx - 1].onActivate;
       drawGlassButton(vg, gfx, cx, y, cw, ch, 11.0f, theme, false, false, act, false, app.settings.ecoMode);
-      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f);
+      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f, theme.primary);
 
       nvgFontFaceId(vg, f.jakartaSemi);
       nvgFontSize(vg, 12.0f);
@@ -422,7 +422,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
       bool foc = registerNavGeom(y, ch);
       auto cb = navItems[navIdx - 1].onActivate;
       drawGlassButton(vg, gfx, cx, y, cw, ch, 11.0f, theme, false, false, act, false, app.settings.ecoMode);
-      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f);
+      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f, theme.primary);
 
       nvgFontFaceId(vg, f.jakartaSemi);
       nvgFontSize(vg, 12.0f);
@@ -447,7 +447,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     auto cbAuto = navItems[navIdx - 1].onActivate;
     drawGlassButton(vg, gfx, panelX + padX, y, innerW, ah, 11.0f, theme,
                     false, false, app.settings.autoBackdrop, false, app.settings.ecoMode);
-    if (focAuto) gfx.drawFocusOutline(vg, panelX + padX - 1.5f, y - 1.5f, innerW + 3.0f, ah + 3.0f, 12.0f, 0.90f);
+    if (focAuto) gfx.drawFocusOutline(vg, panelX + padX - 1.5f, y - 1.5f, innerW + 3.0f, ah + 3.0f, 12.0f, 0.90f, theme.primary);
     drawIcon(vg, IconId::Refresh, panelX + padX + 20.0f, y + ah * 0.5f, 14.0f, theme.primary);
     nvgFontFaceId(vg, f.jakartaSemi);
     nvgFontSize(vg, 12.0f);
@@ -479,7 +479,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
       bool foc = registerNavGeom(y, ch);
       auto cb = navItems[navIdx - 1].onActivate;
       drawGlassButton(vg, gfx, cx, y, cw, ch, 11.0f, theme, false, false, act, false, app.settings.ecoMode);
-      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f);
+      if (foc) gfx.drawFocusOutline(vg, cx - 1.5f, y - 1.5f, cw + 3.0f, ch + 3.0f, 12.0f, 0.90f, theme.primary);
 
       nvgFontFaceId(vg, f.jakartaMedium);
       nvgFontSize(vg, 12.0f);
@@ -508,7 +508,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     auto cbAuto = navItems[navIdx - 1].onActivate;
     drawGlassButton(vg, gfx, panelX + padX, y, innerW, ah, 11.0f, theme,
                     false, false, app.settings.autoPalette, false, app.settings.ecoMode);
-    if (focAuto) gfx.drawFocusOutline(vg, panelX + padX - 1.5f, y - 1.5f, innerW + 3.0f, ah + 3.0f, 12.0f, 0.90f);
+    if (focAuto) gfx.drawFocusOutline(vg, panelX + padX - 1.5f, y - 1.5f, innerW + 3.0f, ah + 3.0f, 12.0f, 0.90f, theme.primary);
     drawIcon(vg, IconId::Refresh, panelX + padX + 20.0f, y + ah * 0.5f, 14.0f, theme.primary);
     nvgFontFaceId(vg, f.jakartaSemi);
     nvgFontSize(vg, 12.0f);
@@ -574,7 +574,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
       auto cb = navItems[navIdx - 1].onActivate;
       drawGlassButton(vg, gfx, panelX + padX, y, innerW, fh, 12.0f, theme,
                       false, false, false, false, app.settings.ecoMode);
-      if (foc) gfx.drawFocusOutline(vg, panelX + padX - 1.5f, y - 1.5f, innerW + 3.0f, fh + 3.0f, 13.0f, 0.90f);
+      if (foc) gfx.drawFocusOutline(vg, panelX + padX - 1.5f, y - 1.5f, innerW + 3.0f, fh + 3.0f, 13.0f, 0.90f, theme.primary);
       drawIcon(vg, kFoot[i].icon, panelX + padX + 22.0f, y + fh * 0.5f, 17.0f, theme.primary);
       nvgFontFaceId(vg, f.jakartaSemi);
       nvgFontSize(vg, 13.5f);
@@ -663,10 +663,10 @@ bool handleSettingsX55(AppRuntime& app, X55Button btn) {
       else {
         int j = app.settingsFocusIdx;
         while (j >= 0 && items[j].sec == cur.sec && items[j].cols == cur.cols) j--;
-        next = std::max(0, j);
+        next = (j >= 0) ? j : (n - 1);
       }
     } else {
-      next = std::max(0, app.settingsFocusIdx - 1);
+      next = (app.settingsFocusIdx > 0) ? (app.settingsFocusIdx - 1) : (n - 1);
     }
     app.settingsFocusIdx = next;
     scrollIntoView(next);
@@ -683,10 +683,10 @@ bool handleSettingsX55(AppRuntime& app, X55Button btn) {
       else {
         int j = app.settingsFocusIdx;
         while (j < n && items[j].sec == cur.sec && items[j].cols == cur.cols) j++;
-        next = std::min(n - 1, j);
+        next = (j < n) ? j : 0;
       }
     } else {
-      next = std::min(n - 1, app.settingsFocusIdx + 1);
+      next = (app.settingsFocusIdx + 1 < n) ? (app.settingsFocusIdx + 1) : 0;
     }
     app.settingsFocusIdx = next;
     scrollIntoView(next);
@@ -695,14 +695,14 @@ bool handleSettingsX55(AppRuntime& app, X55Button btn) {
   if (btn == X55Button::LEFT) {
     if (app.settings.buttonSound) app.audio.playUiTick();
     app.settingsDpadActive = true;
-    app.settingsFocusIdx = std::max(0, app.settingsFocusIdx - 1);
+    app.settingsFocusIdx = (app.settingsFocusIdx - 1 + n) % n;
     scrollIntoView(app.settingsFocusIdx);
     return true;
   }
   if (btn == X55Button::RIGHT) {
     if (app.settings.buttonSound) app.audio.playUiTick();
     app.settingsDpadActive = true;
-    app.settingsFocusIdx = std::min(n - 1, app.settingsFocusIdx + 1);
+    app.settingsFocusIdx = (app.settingsFocusIdx + 1) % n;
     scrollIntoView(app.settingsFocusIdx);
     return true;
   }
@@ -942,7 +942,7 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     float titleW = nvgTextBounds(vg, 0.0f, 0.0f, heroTitle, nullptr, nullptr);
     gfx.drawFrostedPanel(vg, vpX + 46.0f + titleW, y + 10.0f, 48.0f, 20.0f, 6.0f,
                          theme.primary.withAlpha(0.22f), theme.primary.withAlpha(0.55f),
-                         1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.20f);
+                         1.0f, 0.04f);
     nvgFontFaceId(vg, f.orbitronBold);
     nvgFontSize(vg, 10.5f);
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1644,7 +1644,6 @@ void renderGlobalModalsAndToasts(NVGcontext* vg, GlEffects& gfx, AppRuntime& app
     float cX = mx + 24.0f, okX = cX + bW + 12.0f;
 
     drawGlassButton(vg, gfx, cX, bY, bW, bH, 11.0f, theme, false, false, false, false, app.settings.ecoMode);
-    if (app.exitFocusBtn == 0) gfx.drawFocusOutline(vg, cX - 2.0f, bY - 2.0f, bW + 4.0f, bH + 4.0f, 12.0f, 0.90f);
     nvgFontFaceId(vg, f.jakartaSemi);
     nvgFontSize(vg, 13.5f);
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1656,7 +1655,6 @@ void renderGlobalModalsAndToasts(NVGcontext* vg, GlEffects& gfx, AppRuntime& app
     });
 
     drawGlassButton(vg, gfx, okX, bY, bW, bH, 11.0f, theme, true, false, false, false, app.settings.ecoMode);
-    if (app.exitFocusBtn == 1) gfx.drawFocusOutline(vg, okX - 2.0f, bY - 2.0f, bW + 4.0f, bH + 4.0f, 12.0f, 0.90f);
     nvgFillColor(vg, nvgRGB(255, 255, 255));
     nvgText(vg, okX + bW * 0.5f, bY + bH * 0.5f, "Thoát [A]", nullptr);
     pushClick(app, okX, bY, bW, bH, [&app]() {
@@ -1716,7 +1714,7 @@ void renderAppUi(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
         renderCalendarView(vg, gfx, app, stageTop, stageBot);
         break;
       case AppMode::Stopwatch:
-        renderStopwatchView(vg, gfx, app, stageTop, stageBot);
+        renderStopwatchView(vg, gfx, app, stageTop, stageBot, slideAlpha);
         break;
       case AppMode::Timer:
         renderTimerView(vg, gfx, app, stageTop, stageBot);
@@ -1740,23 +1738,16 @@ void renderAppUi(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
 }
 
 void handleX55Button(AppRuntime& app, X55Button btn) {
-  // 1. Exit Confirm modal highest priority
+  // 1. Exit Confirm modal highest priority (no D-Pad switching, A quits, B/SELECT/START cancels)
   if (app.exitConfirmOpen) {
-    if (btn == X55Button::LEFT || btn == X55Button::RIGHT ||
-        btn == X55Button::UP || btn == X55Button::DOWN) {
-      if (app.settings.buttonSound) app.audio.playUiTick();
-      app.exitFocusBtn = (app.exitFocusBtn == 0) ? 1 : 0;
-      return;
-    }
-    if (btn == X55Button::B || btn == X55Button::SELECT) {
+    if (btn == X55Button::B || btn == X55Button::SELECT || btn == X55Button::START) {
       if (app.settings.buttonSound) app.audio.playUiTick();
       app.exitConfirmOpen = false;
       return;
     }
     if (btn == X55Button::A) {
       if (app.settings.buttonSound) app.audio.playUiTick();
-      if (app.exitFocusBtn == 1) app.quitRequested = true;
-      else app.exitConfirmOpen = false;
+      app.quitRequested = true;
       return;
     }
     return;
@@ -1820,7 +1811,6 @@ void handleX55Button(AppRuntime& app, X55Button btn) {
   }
   if (btn == X55Button::SELECT) {
     if (app.settings.buttonSound) app.audio.playUiTick();
-    app.exitFocusBtn = 1;
     app.exitConfirmOpen = true;
     return;
   }

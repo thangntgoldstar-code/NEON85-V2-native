@@ -84,6 +84,61 @@ void main() {
 }
 )GLSL";
 
+// Seamless vertical reflection fade (zero horizontal scissor strips)
+const char* kVertFadeFrag = R"GLSL(
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec4 uRect;  // x=reflTop, y=reflH, z=midFrac, w=unused
+uniform vec4 uFade;  // x=aTop, y=aMid, z=aBot, w=offsetY
+uniform float uAlpha;
+void main() {
+  vec4 c = texture2D(uTex, vUv);
+  if (c.a <= 0.001) discard;
+  float scrY = (1.0 - vUv.y) * 720.0 - uFade.w;
+  float topEdge = smoothstep(uRect.x - 1.5, uRect.x + 0.5, scrY);
+  float frac = clamp((scrY - uRect.x) / max(1.0, uRect.y), 0.0, 1.0);
+  float f1 = mix(uFade.x, uFade.y, clamp(frac / max(0.01, uRect.z), 0.0, 1.0));
+  float f2 = mix(uFade.y, uFade.z, clamp((frac - uRect.z) / max(0.01, 1.0 - uRect.z), 0.0, 1.0));
+  float a = mix(f1, f2, step(uRect.z, frac)) * topEdge * uAlpha;
+  gl_FragColor = c * a;
+}
+)GLSL";
+
+// Seamless horizontal second-sweep gradient over anti-aliased glyph mask (Crystal Glass)
+const char* kHorizSweepFrag = R"GLSL(
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec4 uRect; // x=startX, y=spanW, z=sweepFrac, w=offsetX
+uniform vec4 uCol0; // white stop
+uniform vec4 uCol1; // primary
+uniform vec4 uCol2; // accent
+uniform vec4 uCol3; // dim white stop
+uniform float uAlpha;
+void main() {
+  vec4 mask = texture2D(uTex, vUv);
+  if (mask.a <= 0.001) discard;
+  float scrX = vUv.x * 1280.0 - uRect.w;
+  float u = clamp((scrX - uRect.x) / max(1.0, uRect.y), 0.0, 1.0);
+  float sweep = uRect.z;
+  float midStop = sweep * 0.55;
+  float featherEnd = min(1.0, sweep + 0.10);
+  vec4 col = uCol3;
+  if (u <= sweep) {
+    if (midStop > 0.002 && u <= midStop) {
+      col = mix(uCol0, uCol1, clamp(u / midStop, 0.0, 1.0));
+    } else {
+      col = mix(uCol1, uCol2, clamp((u - midStop) / max(0.002, sweep - midStop), 0.0, 1.0));
+    }
+  } else if (u <= featherEnd) {
+    col = mix(uCol2, uCol3, clamp((u - sweep) / max(0.002, featherEnd - sweep), 0.0, 1.0));
+  }
+  float outA = mask.a * col.a * uAlpha;
+  gl_FragColor = vec4(col.rgb * outA, outA);
+}
+)GLSL";
+
 GLuint compileShader(GLenum type, const char* src) {
   GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -144,7 +199,9 @@ bool GlEffects::compileShaders() {
   progBlit_ = linkProgram(kQuadVert, kBlitFrag);
   progBlur_ = linkProgram(kQuadVert, kBlurFrag);
   progCrt_ = linkProgram(kQuadVert, kCrtFrag);
-  if (!progBlit_ || !progBlur_ || !progCrt_) return false;
+  progVertFade_ = linkProgram(kQuadVert, kVertFadeFrag);
+  progHorizSweep_ = linkProgram(kQuadVert, kHorizSweepFrag);
+  if (!progBlit_ || !progBlur_ || !progCrt_ || !progVertFade_ || !progHorizSweep_) return false;
 
   const float verts[] = {
       // pos      // uv
@@ -165,10 +222,11 @@ bool GlEffects::init(NVGcontext* vg, const std::string& appDir) {
   if (!compileShaders()) return false;
 
   sceneFb_ = nvgluCreateFramebuffer(vg_, SCREEN_W, SCREEN_H, 0);
-  blurFbA_ = nvgluCreateFramebuffer(vg_, 320, 180, 0);
-  blurFbB_ = nvgluCreateFramebuffer(vg_, 320, 180, 0);
+  blurFbA_ = nvgluCreateFramebuffer(vg_, 640, 360, 0);
+  blurFbB_ = nvgluCreateFramebuffer(vg_, 640, 360, 0);
   auxFb_ = nvgluCreateFramebuffer(vg_, SCREEN_W / 2, SCREEN_H / 2, 0);
-  if (!sceneFb_ || !blurFbA_ || !blurFbB_ || !auxFb_) {
+  maskFb_ = nvgluCreateFramebuffer(vg_, SCREEN_W, SCREEN_H, 0);
+  if (!sceneFb_ || !blurFbA_ || !blurFbB_ || !auxFb_ || !maskFb_) {
     std::fprintf(stderr, "[NEON85] Failed to allocate GLES2 FBOs\n");
     return false;
   }
@@ -246,10 +304,13 @@ void GlEffects::shutdown() {
   if (blurFbA_) nvgluDeleteFramebuffer(blurFbA_), blurFbA_ = nullptr;
   if (blurFbB_) nvgluDeleteFramebuffer(blurFbB_), blurFbB_ = nullptr;
   if (auxFb_) nvgluDeleteFramebuffer(auxFb_), auxFb_ = nullptr;
+  if (maskFb_) nvgluDeleteFramebuffer(maskFb_), maskFb_ = nullptr;
   if (quadVbo_) glDeleteBuffers(1, &quadVbo_), quadVbo_ = 0;
   if (progBlit_) glDeleteProgram(progBlit_), progBlit_ = 0;
   if (progBlur_) glDeleteProgram(progBlur_), progBlur_ = 0;
   if (progCrt_) glDeleteProgram(progCrt_), progCrt_ = 0;
+  if (progVertFade_) glDeleteProgram(progVertFade_), progVertFade_ = 0;
+  if (progHorizSweep_) glDeleteProgram(progHorizSweep_), progHorizSweep_ = 0;
 }
 
 int GlEffects::blurImageHandle() const {
@@ -310,22 +371,21 @@ void GlEffects::updateBlurTexture(int blurRadiusPasses) {
   if (!sceneFb_ || !blurFbA_ || !blurFbB_) return;
   glDisable(GL_BLEND);
 
-  // Horizontal downsample from 1280x720 sceneFb -> 320x180 blurFbA
+  // Subtle 1/3 frosted glass blur at 640x360 so backdrop highlights show cleanly through
   nvgluBindFramebuffer(blurFbA_);
-  glViewport(0, 0, 320, 180);
-  drawTexturedQuad(progBlur_, sceneFb_->texture, 1.5f / 1280.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+  glViewport(0, 0, 640, 360);
+  drawTexturedQuad(progBlur_, sceneFb_->texture, 1.15f / 1280.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 
-  // Vertical blur blurFbA -> blurFbB
   nvgluBindFramebuffer(blurFbB_);
-  glViewport(0, 0, 320, 180);
-  drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, 1.8f / 180.0f, 0.0f, 0.0f, 1.0f);
+  glViewport(0, 0, 640, 360);
+  drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, 1.15f / 360.0f, 0.0f, 0.0f, 1.0f);
 
   for (int i = 1; i < blurRadiusPasses; ++i) {
-    float stepMul = 1.6f + 0.6f * float(i);
+    float stepMul = 0.90f;
     nvgluBindFramebuffer(blurFbA_);
-    drawTexturedQuad(progBlur_, blurFbB_->texture, stepMul / 320.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+    drawTexturedQuad(progBlur_, blurFbB_->texture, stepMul / 640.0f, 0.0f, 0.0f, 0.0f, 1.0f);
     nvgluBindFramebuffer(blurFbB_);
-    drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, stepMul / 180.0f, 0.0f, 0.0f, 1.0f);
+    drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, stepMul / 360.0f, 0.0f, 0.0f, 1.0f);
   }
 
   nvgluBindFramebuffer(nullptr);
@@ -357,20 +417,20 @@ void GlEffects::endAuxBlurCaptureAndDraw(NVGcontext* vg, int passes, float alpha
   nvgEndFrame(vg);
   glDisable(GL_BLEND);
 
-  // Ping-pong blur at 320x180 preserving alpha
+  // Ping-pong blur at 640x360 preserving alpha
   nvgluBindFramebuffer(blurFbA_);
-  glViewport(0, 0, 320, 180);
-  drawTexturedQuad(progBlur_, auxFb_->texture, 1.8f / 640.0f, 0.0f, 1.0f, 0.0f, 1.0f);
+  glViewport(0, 0, 640, 360);
+  drawTexturedQuad(progBlur_, auxFb_->texture, 2.2f / 640.0f, 0.0f, 1.0f, 0.0f, 1.0f);
 
   nvgluBindFramebuffer(blurFbB_);
-  drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, 1.8f / 180.0f, 1.0f, 0.0f, 1.0f);
+  drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, 2.2f / 360.0f, 1.0f, 0.0f, 1.0f);
 
   for (int i = 1; i < passes; ++i) {
-    float s = 2.0f + float(i) * 0.8f;
+    float s = 2.6f + float(i) * 1.1f;
     nvgluBindFramebuffer(blurFbA_);
-    drawTexturedQuad(progBlur_, blurFbB_->texture, s / 320.0f, 0.0f, 1.0f, 0.0f, 1.0f);
+    drawTexturedQuad(progBlur_, blurFbB_->texture, s / 640.0f, 0.0f, 1.0f, 0.0f, 1.0f);
     nvgluBindFramebuffer(blurFbB_);
-    drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, s / 180.0f, 1.0f, 0.0f, 1.0f);
+    drawTexturedQuad(progBlur_, blurFbA_->texture, 0.0f, s / 360.0f, 1.0f, 0.0f, 1.0f);
   }
 
   // Composite blurred soft clouds into active sceneFb
@@ -379,6 +439,122 @@ void GlEffects::endAuxBlurCaptureAndDraw(NVGcontext* vg, int passes, float alpha
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   drawTexturedQuad(progBlit_, blurFbB_->texture, 0.0f, 0.0f, 0.0f, 0.0f, alpha);
+}
+
+void GlEffects::beginMaskCapture(NVGcontext* vg) {
+  if (!maskFb_ || !sceneFb_) return;
+  nvgCurrentTransform(vg, maskXform_);
+  nvgEndFrame(vg);
+
+  nvgluBindFramebuffer(maskFb_);
+  glViewport(0, 0, SCREEN_W, SCREEN_H);
+  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+  glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+
+  nvgBeginFrame(vg, float(SCREEN_W), float(SCREEN_H), 1.0f);
+  nvgTransform(vg, maskXform_[0], maskXform_[1], maskXform_[2], maskXform_[3],
+               maskXform_[4], maskXform_[5]);
+}
+
+void GlEffects::drawMaskCompositeQuad(GLuint prog, GLuint tex) {
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glDisableVertexAttribArray(0);
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glUseProgram(0);
+  (void)prog;
+  (void)tex;
+}
+
+void GlEffects::restoreUiFrameAfterMask(NVGcontext* vg, float containerAlpha, int activeSaves) {
+  nvgBeginFrame(vg, float(SCREEN_W), float(SCREEN_H), 1.0f);
+  nvgTransform(vg, maskXform_[0], maskXform_[1], maskXform_[2], maskXform_[3],
+               maskXform_[4], maskXform_[5]);
+  nvgGlobalAlpha(vg, containerAlpha);
+  for (int s = 0; s < activeSaves; ++s) {
+    nvgSave(vg);
+  }
+}
+
+void GlEffects::endMaskVertFade(NVGcontext* vg, float reflTop, float reflH,
+                                float aTop, float aMid, float aBot, float midFrac,
+                                float containerAlpha, int activeSaves) {
+  if (!maskFb_ || !sceneFb_) return;
+  nvgEndFrame(vg);
+
+  nvgluBindFramebuffer(sceneFb_);
+  glViewport(0, 0, SCREEN_W, SCREEN_H);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_STENCIL_TEST);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_CULL_FACE);
+
+  glUseProgram(progVertFade_);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
+  glEnableVertexAttribArray(0);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, maskFb_->texture);
+  GLint locTex = glGetUniformLocation(progVertFade_, "uTex");
+  if (locTex >= 0) glUniform1i(locTex, 0);
+  GLint locRect = glGetUniformLocation(progVertFade_, "uRect");
+  if (locRect >= 0) glUniform4f(locRect, reflTop, reflH, midFrac, 0.0f);
+  GLint locFade = glGetUniformLocation(progVertFade_, "uFade");
+  if (locFade >= 0) glUniform4f(locFade, aTop, aMid, aBot, maskXform_[5]);
+  GLint locAlpha = glGetUniformLocation(progVertFade_, "uAlpha");
+  if (locAlpha >= 0) glUniform1f(locAlpha, containerAlpha);
+
+  drawMaskCompositeQuad(progVertFade_, maskFb_->texture);
+  restoreUiFrameAfterMask(vg, containerAlpha, activeSaves);
+}
+
+void GlEffects::endMaskHorizSweep(NVGcontext* vg, float startX, float spanW, float sweepFrac,
+                                  ColorRGBA colPrimary, ColorRGBA colAccent,
+                                  float containerAlpha, int activeSaves) {
+  if (!maskFb_ || !sceneFb_) return;
+  nvgEndFrame(vg);
+
+  nvgluBindFramebuffer(sceneFb_);
+  glViewport(0, 0, SCREEN_W, SCREEN_H);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_STENCIL_TEST);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_CULL_FACE);
+
+  glUseProgram(progHorizSweep_);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
+  glEnableVertexAttribArray(0);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, maskFb_->texture);
+  GLint locTex = glGetUniformLocation(progHorizSweep_, "uTex");
+  if (locTex >= 0) glUniform1i(locTex, 0);
+  GLint locRect = glGetUniformLocation(progHorizSweep_, "uRect");
+  if (locRect >= 0) glUniform4f(locRect, startX, spanW, sweepFrac, maskXform_[4]);
+  GLint locC0 = glGetUniformLocation(progHorizSweep_, "uCol0");
+  if (locC0 >= 0) glUniform4f(locC0, 1.0f, 1.0f, 1.0f, 0.95f);
+  GLint locC1 = glGetUniformLocation(progHorizSweep_, "uCol1");
+  if (locC1 >= 0) glUniform4f(locC1, colPrimary.r, colPrimary.g, colPrimary.b, 1.0f);
+  GLint locC2 = glGetUniformLocation(progHorizSweep_, "uCol2");
+  if (locC2 >= 0) glUniform4f(locC2, colAccent.r, colAccent.g, colAccent.b, 1.0f);
+  GLint locC3 = glGetUniformLocation(progHorizSweep_, "uCol3");
+  if (locC3 >= 0) glUniform4f(locC3, 1.0f, 1.0f, 1.0f, 0.52f);
+  GLint locAlpha = glGetUniformLocation(progHorizSweep_, "uAlpha");
+  if (locAlpha >= 0) glUniform1f(locAlpha, containerAlpha);
+
+  drawMaskCompositeQuad(progHorizSweep_, maskFb_->texture);
+  restoreUiFrameAfterMask(vg, containerAlpha, activeSaves);
 }
 
 void GlEffects::drawCrtScanlinesOverlay(int vx, int vy, int vw, int vh) {
@@ -479,6 +655,14 @@ void GlEffects::drawGradientButton(NVGcontext* vg, float x, float y, float w, fl
                                    float borderWidth, ColorRGBA glowCol, float glowSpread) {
   if (glowCol.a > 0.002f && glowSpread > 0.5f) {
     drawNeonGlowBox(vg, x, y, w, h, radius, glowCol, glowSpread, 0.85f);
+  }
+  if (blurFbB_ && blurFbB_->image >= 0) {
+    NVGpaint blurPaint = nvgImagePattern(vg, 0.0f, 0.0f, float(SCREEN_W), float(SCREEN_H),
+                                         0.0f, blurFbB_->image, 0.92f);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, blurPaint);
+    nvgFill(vg);
   }
   NVGpaint grad = nvgLinearGradient(vg, x, y, x + w, y + h, startCol.toNvg(), endCol.toNvg());
   nvgBeginPath(vg);

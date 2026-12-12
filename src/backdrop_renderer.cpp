@@ -131,9 +131,8 @@ void BackdropRenderer::render(NVGcontext* vg, GlEffects& fx, BackdropStyle targe
   lastDt_ = std::min(0.05f, std::max(0.001f, dtSec));
   if (!ecoMode) animTime_ += lastDt_;
 
-  BackdropStyle effective = (minimalMode && targetStyle == BackdropStyle::Grid)
-                                ? BackdropStyle::Void
-                                : targetStyle;
+  (void)minimalMode;
+  BackdropStyle effective = targetStyle;
 
   if (effective != activeStyle_) {
     prevStyle_ = activeStyle_;

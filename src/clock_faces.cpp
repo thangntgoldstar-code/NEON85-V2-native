@@ -91,12 +91,14 @@ void drawSevenSegmentDigit(NVGcontext* vg, float x, float y, float w, char ch,
   }
 
   if (ci >= 0) {
-    // Uniform rounded-miter neon halo hugging each lit segment (eliminates centroid-scale offset)
+    // Smooth multi-pass Gaussian halo hugging each lit segment (eliminates hard stroke bands)
     if (!ecoMode) {
-      static constexpr float kHaloWidths[3] = {13.0f, 7.0f, 3.2f};
-      static constexpr float kHaloAlphas[3] = {0.07f, 0.14f, 0.24f};
+      nvgLineCap(vg, NVG_ROUND);
       nvgLineJoin(vg, NVG_ROUND);
-      for (int pass = 0; pass < 3; ++pass) {
+      for (int pass = 7; pass >= 0; --pass) {
+        float u = float(pass) / 7.0f;
+        float sw = 1.6f + u * 19.4f;
+        float sa = 0.042f * std::exp(-2.8f * u * u);
         for (int s = 0; s < 7; ++s) {
           if (!kSegmentMap[ci][s]) continue;
           nvgBeginPath(vg);
@@ -105,11 +107,12 @@ void drawSevenSegmentDigit(NVGcontext* vg, float x, float y, float w, char ch,
             nvgLineTo(vg, kSegmentPolys[s][p * 2], kSegmentPolys[s][p * 2 + 1]);
           }
           nvgClosePath(vg);
-          nvgStrokeWidth(vg, kHaloWidths[pass]);
-          nvgStrokeColor(vg, color.withAlpha(color.a * kHaloAlphas[pass] * alphaMul).toNvg());
+          nvgStrokeWidth(vg, sw);
+          nvgStrokeColor(vg, color.withAlpha(color.a * sa * alphaMul).toNvg());
           nvgStroke(vg);
         }
       }
+      nvgLineCap(vg, NVG_BUTT);
       nvgLineJoin(vg, NVG_MITER);
     }
 
@@ -369,6 +372,7 @@ void ClockFacesRenderer::render(NVGcontext* vg, GlEffects& gfx, const ClockTimeI
                                 const PaletteTheme& theme, float stageTop, float stageBot,
                                 float alpha) {
   if (alpha <= 0.005f) return;
+  activeRenderAlpha_ = alpha;
   nvgSave(vg);
   nvgGlobalAlpha(vg, alpha);
   const float cx = float(SCREEN_W) * 0.5f;
@@ -537,46 +541,38 @@ void ClockFacesRenderer::renderDigital(NVGcontext* vg, GlEffects& gfx, const Clo
     }
   }
 
-  // Aligned Mirrored Floor Reflection (97px tall, stepped horizontal alpha strips)
+  // Aligned Mirrored Floor Reflection (smooth GLES2 shader vertical fade, zero horizontal strips)
   const float reflTop = mainBaselineY + 8.0f;
-  constexpr int kReflStrips = 10;
-  float stripH = reflH / float(kReflStrips);
-  for (int i = 0; i < kReflStrips; ++i) {
-    float frac = (float(i) + 0.5f) / float(kReflStrips);
-    float fadeA = (frac < 0.54f)
-                      ? (0.48f - (0.48f - 0.18f) * (frac / 0.54f))
-                      : (0.18f * (1.0f - (frac - 0.54f) / 0.44f));
-    if (fadeA <= 0.005f) continue;
+  gfx.beginMaskCapture(vg);
+  nvgSave(vg);
+  nvgTranslate(vg, 0.0f, reflTop);
+  nvgScale(vg, 1.0f, -0.6f);
 
-    nvgSave(vg);
-    nvgIntersectScissor(vg, startX - 60.0f, reflTop + float(i) * stripH, totalW + 120.0f, stripH + 0.6f);
-    nvgTranslate(vg, 0.0f, reflTop);
-    nvgScale(vg, 1.0f, -0.6f);
+  float drawBaseY = 0.0f;
+  nvgFontFaceId(vg, gfx.fonts().orbitronExtra);
+  nvgFontSize(vg, mainSize);
+  nvgFontBlur(vg, ecoMode ? 1.5f : 3.5f);
+  nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_BASELINE);
+  nvgFillColor(vg, theme.primary.withAlpha(1.0f).toNvg());
+  char rbuf[2] = {0, 0};
+  rbuf[0] = digits[0]; nvgText(vg, x0, drawBaseY, rbuf, nullptr);
+  rbuf[0] = digits[1]; nvgText(vg, x0 + slotW, drawBaseY, rbuf, nullptr);
+  nvgFillColor(vg, theme.primary.withAlpha(colonAlpha).toNvg());
+  nvgText(vg, colonX, drawBaseY - 12.0f, ":", nullptr);
+  nvgFillColor(vg, theme.primary.withAlpha(1.0f).toNvg());
+  rbuf[0] = digits[2]; nvgText(vg, mStart + slotW * 0.5f, drawBaseY, rbuf, nullptr);
+  rbuf[0] = digits[3]; nvgText(vg, mStart + slotW * 1.5f, drawBaseY, rbuf, nullptr);
 
-    float drawBaseY = 0.0f;
-    nvgFontFaceId(vg, gfx.fonts().orbitronExtra);
-    nvgFontSize(vg, mainSize);
-    nvgFontBlur(vg, ecoMode ? 1.5f : 3.5f);
-    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_BASELINE);
-    nvgFillColor(vg, theme.primary.withAlpha(fadeA).toNvg());
-    char cbuf[2] = {0, 0};
-    cbuf[0] = digits[0]; nvgText(vg, x0, drawBaseY, cbuf, nullptr);
-    cbuf[0] = digits[1]; nvgText(vg, x0 + slotW, drawBaseY, cbuf, nullptr);
-    nvgFillColor(vg, theme.primary.withAlpha(fadeA * colonAlpha).toNvg());
-    nvgText(vg, colonX, drawBaseY - 12.0f, ":", nullptr);
-    nvgFillColor(vg, theme.primary.withAlpha(fadeA).toNvg());
-    cbuf[0] = digits[2]; nvgText(vg, mStart + slotW * 0.5f, drawBaseY, cbuf, nullptr);
-    cbuf[0] = digits[3]; nvgText(vg, mStart + slotW * 1.5f, drawBaseY, cbuf, nullptr);
-
-    if (showSeconds) {
-      nvgFontFaceId(vg, gfx.fonts().orbitronBold);
-      nvgFontSize(vg, secSize);
-      nvgFillColor(vg, theme.accent.withAlpha(fadeA).toNvg());
-      cbuf[0] = digits[4]; nvgText(vg, sideX + secSlotW * 0.5f, drawBaseY, cbuf, nullptr);
-      cbuf[0] = digits[5]; nvgText(vg, sideX + secSlotW * 1.5f, drawBaseY, cbuf, nullptr);
-    }
-    nvgRestore(vg);
+  if (showSeconds) {
+    nvgFontFaceId(vg, gfx.fonts().orbitronBold);
+    nvgFontSize(vg, secSize);
+    nvgFillColor(vg, theme.accent.withAlpha(1.0f).toNvg());
+    rbuf[0] = digits[4]; nvgText(vg, sideX + secSlotW * 0.5f, drawBaseY, rbuf, nullptr);
+    rbuf[0] = digits[5]; nvgText(vg, sideX + secSlotW * 1.5f, drawBaseY, rbuf, nullptr);
   }
+  nvgFontBlur(vg, 0.0f);
+  nvgRestore(vg);
+  gfx.endMaskVertFade(vg, reflTop, reflH, 0.48f, 0.18f, 0.0f, 0.54f, activeRenderAlpha_, 2);
 
   // Date string below reflection
   std::string dateStr = formatDateVietnamese(t.localTm);
@@ -672,45 +668,36 @@ void ClockFacesRenderer::renderSegment(NVGcontext* vg, GlEffects& gfx, const Clo
     }
   }
 
-  // Mirrored VFD Floor Reflection (scaleY -0.58)
+  // Mirrored VFD Floor Reflection (scaleY -0.58, smooth GLES2 fade mask)
   const float reflTop = segTop + segH + 4.0f;
-  constexpr int kReflStrips = 8;
-  float stripH = reflH / float(kReflStrips);
-  for (int i = 0; i < kReflStrips; ++i) {
-    float frac = (float(i) + 0.5f) / float(kReflStrips);
-    float fadeA = (frac < 0.54f)
-                      ? (0.44f - (0.44f - 0.16f) * (frac / 0.54f))
-                      : (0.16f * (1.0f - (frac - 0.54f) / 0.44f));
-    if (fadeA <= 0.005f) continue;
+  gfx.beginMaskCapture(vg);
+  nvgSave(vg);
+  nvgTranslate(vg, 0.0f, reflTop + segH * 0.58f);
+  nvgScale(vg, 1.0f, -0.58f);
 
-    nvgSave(vg);
-    nvgIntersectScissor(vg, cx - totalW * 0.5f - 20.0f, reflTop + float(i) * stripH, totalW + 40.0f, stripH + 0.6f);
-    nvgTranslate(vg, 0.0f, reflTop + segH * 0.58f);
-    nvgScale(vg, 1.0f, -0.58f);
-
-    float rx = cx - totalW * 0.5f;
-    drawSevenSegmentDigit(vg, rx, 0.0f, segW, hh[0], theme.primary, true, fadeA);
-    rx += segW + gap;
-    drawSevenSegmentDigit(vg, rx, 0.0f, segW, hh[1], theme.primary, true, fadeA);
-    rx += segW + gap;
-    float rcX = rx + (colonSlotW - colonDotW) * 0.5f;
-    float rcTop = (segH - colonGap - colonDotW * 2.0f) * 0.5f;
-    for (int d = 0; d < 2; ++d) {
-      nvgBeginPath(vg);
-      nvgRoundedRect(vg, rcX, rcTop + d * (colonDotW + colonGap), colonDotW, colonDotW, 4.0f);
-      nvgFillColor(vg, theme.accent.withAlpha(colonOpacity * fadeA).toNvg());
-      nvgFill(vg);
-    }
-    rx += colonSlotW;
-    drawSevenSegmentDigit(vg, rx, 0.0f, segW, mm[0], theme.primary, true, fadeA);
-    rx += segW + gap;
-    drawSevenSegmentDigit(vg, rx, 0.0f, segW, mm[1], theme.primary, true, fadeA);
-    if (showSeconds) {
-      drawSevenSegmentDigit(vg, sideStartX, segH - secH, secW, ss[0], theme.accent, true, fadeA);
-      drawSevenSegmentDigit(vg, sideStartX + secW + secGap, segH - secH, secW, ss[1], theme.accent, true, fadeA);
-    }
-    nvgRestore(vg);
+  float rx = cx - totalW * 0.5f;
+  drawSevenSegmentDigit(vg, rx, 0.0f, segW, hh[0], theme.primary.withAlpha(1.0f), true, 1.0f);
+  rx += segW + gap;
+  drawSevenSegmentDigit(vg, rx, 0.0f, segW, hh[1], theme.primary.withAlpha(1.0f), true, 1.0f);
+  rx += segW + gap;
+  float rcX = rx + (colonSlotW - colonDotW) * 0.5f;
+  float rcTop = (segH - colonGap - colonDotW * 2.0f) * 0.5f;
+  for (int d = 0; d < 2; ++d) {
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, rcX, rcTop + d * (colonDotW + colonGap), colonDotW, colonDotW, 4.0f);
+    nvgFillColor(vg, theme.accent.withAlpha(colonOpacity).toNvg());
+    nvgFill(vg);
   }
+  rx += colonSlotW;
+  drawSevenSegmentDigit(vg, rx, 0.0f, segW, mm[0], theme.primary.withAlpha(1.0f), true, 1.0f);
+  rx += segW + gap;
+  drawSevenSegmentDigit(vg, rx, 0.0f, segW, mm[1], theme.primary.withAlpha(1.0f), true, 1.0f);
+  if (showSeconds) {
+    drawSevenSegmentDigit(vg, sideStartX, segH - secH, secW, ss[0], theme.accent.withAlpha(1.0f), true, 1.0f);
+    drawSevenSegmentDigit(vg, sideStartX + secW + secGap, segH - secH, secW, ss[1], theme.accent.withAlpha(1.0f), true, 1.0f);
+  }
+  nvgRestore(vg);
+  gfx.endMaskVertFade(vg, reflTop, reflH, 0.44f, 0.16f, 0.0f, 0.54f, activeRenderAlpha_, 2);
 
   // Synchronized Wide-Ratio LCD Date + Weekday Strip below reflection
   int wday = std::max(0, std::min(6, t.localTm.tm_wday));
@@ -1305,11 +1292,11 @@ void ClockFacesRenderer::renderGlassDual(NVGcontext* vg, GlEffects& gfx, const C
   const float cardY = cy - cardH * 0.5f;
   const float radius = 34.0f;
 
-  // Frosted panel matching bg-black/[0.04] + crisp rim + upper-left sheen
+  // Frosted panel matching bg-black/[0.04] + subtle glass blur + crisp rim
   gfx.drawFrostedPanel(vg, cardX, cardY, cardW, cardH, radius,
                        {0.0f, 0.0f, 0.0f, 0.04f},
                        {1.0f, 1.0f, 1.0f, 0.20f}, 0.8f, 0.20f,
-                       {0, 0, 0, 0}, 0.0f, 0.10f, 0.16f);
+                       {0, 0, 0, 0}, 0.0f, 0.10f, 0.88f);
 
   // Subtle top-left bevel sheen
   nvgSave(vg);
@@ -1517,7 +1504,7 @@ void ClockFacesRenderer::renderGlassCrystal(NVGcontext* vg, GlEffects& gfx, cons
   gfx.drawFrostedPanel(vg, cardX, cardY, cardW, cardH, radius,
                        {0.0f, 0.0f, 0.0f, 0.04f},
                        {1.0f, 1.0f, 1.0f, 0.20f}, 0.8f, 0.20f,
-                       {0, 0, 0, 0}, 0.0f, 0.08f, 0.16f);
+                       {0, 0, 0, 0}, 0.0f, 0.08f, 0.88f);
 
   // Subtle upper-rim optical glass reflection
   nvgSave(vg);
@@ -1552,56 +1539,27 @@ void ClockFacesRenderer::renderGlassCrystal(NVGcontext* vg, GlEffects& gfx, cons
   const float digStartX = cx - fullDigitSpanW * 0.5f;
   const float baseY = cardY + 234.0f;
 
-  // Multi-stop smooth horizontal sweep gradient via fine scissor strips across digits
-  constexpr int kSweepSlices = 96;
-  float sliceW = fullDigitSpanW / float(kSweepSlices);
-  float midStop = sweepFrac * 0.55f;
-  float featherEnd = std::min(1.0f, sweepFrac + 0.10f);
+  // Seamless GLES2 horizontal sweep gradient mask (zero vertical stripe seams)
+  gfx.beginMaskCapture(vg);
+  nvgFontFaceId(vg, gfx.fonts().jakartaSemi);
+  nvgFontSize(vg, digSize);
+  nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_BASELINE);
+  nvgFillColor(vg, nvgRGBA(255, 255, 255, 255));
+  char cb[2] = {0, 0};
+  cb[0] = hhmm[0]; nvgText(vg, digStartX + slot * 0.5f, baseY, cb, nullptr);
+  cb[0] = hhmm[1]; nvgText(vg, digStartX + slot * 1.5f, baseY, cb, nullptr);
+  nvgText(vg, digStartX + slot * 2.0f + colW * 0.5f, baseY - 12.0f, ":", nullptr);
+  cb[0] = hhmm[3]; nvgText(vg, digStartX + slot * 2.5f + colW, baseY, cb, nullptr);
+  cb[0] = hhmm[4]; nvgText(vg, digStartX + slot * 3.5f + colW, baseY, cb, nullptr);
 
-  auto sweepColorAt = [&](float u) -> ColorRGBA {
-    ColorRGBA whiteStop = {1.0f, 1.0f, 1.0f, 0.95f};
-    ColorRGBA dimStop = {1.0f, 1.0f, 1.0f, 0.52f};
-    if (u <= sweepFrac) {
-      if (midStop > 0.002f && u <= midStop) {
-        return lerpColor(whiteStop, theme.primary, clamp01(u / midStop));
-      }
-      return lerpColor(theme.primary, theme.accent,
-                       clamp01((u - midStop) / std::max(0.002f, sweepFrac - midStop)));
-    } else if (u <= featherEnd) {
-      return lerpColor(theme.accent, dimStop,
-                       clamp01((u - sweepFrac) / std::max(0.002f, featherEnd - sweepFrac)));
-    }
-    return dimStop;
-  };
-
-  for (int si = 0; si < kSweepSlices; ++si) {
-    float sx = digStartX + float(si) * sliceW;
-    float u = (float(si) + 0.5f) / float(kSweepSlices);
-    ColorRGBA col = sweepColorAt(u);
-
-    nvgSave(vg);
-    nvgIntersectScissor(vg, sx - 0.5f, cardY + 52.0f, sliceW + 1.0f, 250.0f);
-
-    nvgFontFaceId(vg, gfx.fonts().jakartaSemi);
-    nvgFontSize(vg, digSize);
-    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_BASELINE);
-    nvgFillColor(vg, col.toNvg());
-    char cb[2] = {0, 0};
-    cb[0] = hhmm[0]; nvgText(vg, digStartX + slot * 0.5f, baseY, cb, nullptr);
-    cb[0] = hhmm[1]; nvgText(vg, digStartX + slot * 1.5f, baseY, cb, nullptr);
-    nvgText(vg, digStartX + slot * 2.0f + colW * 0.5f, baseY - 12.0f, ":", nullptr);
-    cb[0] = hhmm[3]; nvgText(vg, digStartX + slot * 2.5f + colW, baseY, cb, nullptr);
-    cb[0] = hhmm[4]; nvgText(vg, digStartX + slot * 3.5f + colW, baseY, cb, nullptr);
-
-    if (showSeconds) {
-      nvgFontSize(vg, secSize);
-      float sxPos = digStartX + mainW + 16.0f;
-      cb[0] = ssStr[0]; nvgText(vg, sxPos + secSlot * 0.5f, baseY - 8.0f, cb, nullptr);
-      cb[0] = ssStr[1]; nvgText(vg, sxPos + secSlot * 1.5f, baseY - 8.0f, cb, nullptr);
-    }
-
-    nvgRestore(vg);
+  if (showSeconds) {
+    nvgFontSize(vg, secSize);
+    float sxPos = digStartX + mainW + 16.0f;
+    cb[0] = ssStr[0]; nvgText(vg, sxPos + secSlot * 0.5f, baseY - 8.0f, cb, nullptr);
+    cb[0] = ssStr[1]; nvgText(vg, sxPos + secSlot * 1.5f, baseY - 8.0f, cb, nullptr);
   }
+  gfx.endMaskHorizSweep(vg, digStartX, fullDigitSpanW, sweepFrac,
+                        theme.primary, theme.accent, activeRenderAlpha_, 2);
 
   if (!is24Hour) {
     nvgFontFaceId(vg, gfx.fonts().jakartaSemi);

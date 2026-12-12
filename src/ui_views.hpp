@@ -14,6 +14,8 @@
 
 namespace neon85 {
 
+enum class CalViewMode { Month = 0, Year, Decade };
+
 struct ClickRect {
   float x = 0.0f;
   float y = 0.0f;
@@ -67,7 +69,6 @@ struct AppRuntime {
   int guideTabDir = 1;
 
   bool exitConfirmOpen = false;
-  int exitFocusBtn = 1; // 0=cancel, 1=confirm
   bool quitRequested = false;
 
   // Auto timers
@@ -133,6 +134,8 @@ struct AppRuntime {
   int calSelDay = 1;
   int calViewYear = 2026;
   int calViewMonth = 1; // 1..12
+  CalViewMode calViewMode = CalViewMode::Month;
+  bool calArrowFocus = false;
 
   // WorldClock state
   bool worldMapOpen = false;

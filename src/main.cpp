@@ -138,7 +138,7 @@ struct ControllerPool {
       bool west  = SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_X) != 0;
       bool north = SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_Y) != 0;
 
-      if (xboxLayout) {
+      if (!xboxLayout) {
         if (south) out[int(X55Button::A)] = true;
         if (east)  out[int(X55Button::B)] = true;
         if (west)  out[int(X55Button::X)] = true;
@@ -183,7 +183,7 @@ struct ControllerPool {
       bool b1 = nb > 1 && SDL_JoystickGetButton(j, 1) != 0;
       bool b2 = nb > 2 && SDL_JoystickGetButton(j, 2) != 0;
       bool b3 = nb > 3 && SDL_JoystickGetButton(j, 3) != 0;
-      if (xboxLayout) {
+      if (!xboxLayout) {
         if (b0) out[int(X55Button::A)] = true;
         if (b1) out[int(X55Button::B)] = true;
         if (b2) out[int(X55Button::X)] = true;
@@ -468,8 +468,21 @@ int main(int argc, char* argv[]) {
                         app.settings.ecoMode, minimalMode, app.backdropTransitionSec, app.lastDtSec);
     fx.endSceneCapture(vg);
 
-    // Update Gaussian frosted blur texture from backdrop-only scene
-    fx.updateBlurTexture(app.settings.ecoMode ? 1 : 2);
+    // Update subtle frosted blur texture from backdrop-only scene (throttled in Eco mode)
+    {
+      static int64_t ecoLastBlurMs = -10000;
+      static bool prevEcoMode = false;
+      bool needBlurRefresh = !app.settings.ecoMode || !prevEcoMode ||
+                             (steadyMs - ecoLastBlurMs >= 650) ||
+                             (steadyMs - app.modeChangedMs < 400) ||
+                             (steadyMs - app.weatherChangedMs < 400) ||
+                             app.settingsOpen || app.guideOpen;
+      if (needBlurRefresh) {
+        fx.updateBlurTexture(1);
+        ecoLastBlurMs = steadyMs;
+        prevEcoMode = app.settings.ecoMode;
+      }
+    }
 
     // Render all UI layers into sceneFb_ (over the backdrop, using live blurred texture)
     fx.bindSceneForUiOverlay();
@@ -487,9 +500,9 @@ int main(int argc, char* argv[]) {
 
     SDL_GL_SwapWindow(window);
 
-    // Battery-friendly pacing in Eco mode (~30 FPS) vs smooth ~60 FPS normal mode
+    // Genuine battery-saving pacing in Eco mode (~11 FPS) vs smooth ~60 FPS normal mode
     bool fastStopwatch = (app.mode == neon85::AppMode::Stopwatch && app.swRunning);
-    int targetFrameMs = (app.settings.ecoMode && !fastStopwatch) ? 33 : 16;
+    int targetFrameMs = (app.settings.ecoMode && !fastStopwatch) ? 90 : 16;
     auto frameEnd = std::chrono::steady_clock::now();
     int elapsedMs = int(std::chrono::duration_cast<std::chrono::milliseconds>(frameEnd - frameStart).count());
     if (elapsedMs < targetFrameMs) {

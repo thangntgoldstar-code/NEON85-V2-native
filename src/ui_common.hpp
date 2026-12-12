@@ -51,7 +51,8 @@ void drawTruncatedText(NVGcontext* vg, float x, float y, float maxW, const char*
 
 // Sub-view renderers implemented across ui_modes_*.cpp and ui_settings_guide.cpp
 void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot);
-void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot);
+void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot,
+                         float containerAlpha = 1.0f);
 void renderTimerView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot);
 void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot);
 void renderWorldClockView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot);

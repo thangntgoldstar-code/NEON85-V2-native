@@ -63,6 +63,40 @@ void shiftCalMonth(AppRuntime& app, int delta) {
   app.calSelDay = std::min(app.calSelDay, maxD);
 }
 
+void shiftCalYear(AppRuntime& app, int deltaYears) {
+  if (app.settings.buttonSound) app.audio.playUiTick();
+  int nextYear = std::max(1900, std::min(2199, app.calViewYear + deltaYears));
+  app.calViewYear = nextYear;
+  int maxD = daysInMonth(nextYear, app.calViewMonth);
+  app.calSelYear = nextYear;
+  app.calSelMonth = app.calViewMonth;
+  app.calSelDay = std::min(app.calSelDay, maxD);
+}
+
+void shiftCalSelectedMonth(AppRuntime& app, int deltaMonths) {
+  if (app.settings.buttonSound) app.audio.playUiTick();
+  int totalM = (app.calViewYear * 12 + (app.calViewMonth - 1)) + deltaMonths;
+  int nextYear = totalM / 12;
+  int nextMon = (totalM % 12) + 1;
+  if (nextMon <= 0) {
+    nextMon += 12;
+    nextYear -= 1;
+  }
+  if (nextYear < 1900) {
+    nextYear = 1900;
+    nextMon = app.calViewMonth;
+  } else if (nextYear > 2199) {
+    nextYear = 2199;
+    nextMon = app.calViewMonth;
+  }
+  app.calViewYear = nextYear;
+  app.calViewMonth = nextMon;
+  int maxD = daysInMonth(nextYear, nextMon);
+  app.calSelYear = nextYear;
+  app.calSelMonth = nextMon;
+  app.calSelDay = std::min(app.calSelDay, maxD);
+}
+
 void shiftCalDay(AppRuntime& app, int deltaDays) {
   if (app.settings.buttonSound) app.audio.playUiTick();
   shiftYmd(app.calSelYear, app.calSelMonth, app.calSelDay, deltaDays);
@@ -77,6 +111,8 @@ void jumpCalToday(AppRuntime& app) {
   app.calSelDay = app.clockTime.localTm.tm_mday;
   app.calViewYear = app.calSelYear;
   app.calViewMonth = app.calSelMonth;
+  app.calViewMode = CalViewMode::Month;
+  app.calArrowFocus = false;
 }
 
 struct SwFormatted {
@@ -231,11 +267,11 @@ void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float t
   nvgFontSize(vg, 11.5f);
   nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_BASELINE);
   nvgFillColor(vg, nvgRGBAf(0.78f, 0.82f, 0.99f, 0.70f));
-  nvgText(vg, x0 + maxW, topY - 2.0f, "D-Pad chọn ngày · X sang tháng · Y hôm nay", nullptr);
+  nvgText(vg, x0 + maxW, topY - 2.0f, "D-Pad chọn · X tiến/lùi · Y Tháng/Năm/30 Năm · A hôm nay", nullptr);
 
-  if (!isViewingToday) {
+  if (!isViewingToday || app.calViewMode != CalViewMode::Month) {
     float btnW = 126.0f, btnH = 34.0f;
-    float btnX = x0 + maxW - 252.0f - btnW;
+    float btnX = x0 + maxW - 352.0f - btnW;
     float btnY = top + 3.0f;
     gfx.drawGradientButton(vg, btnX, btnY, btnW, btnH, 10.0f,
                            theme.primary.withAlpha(0.24f), theme.secondary.withAlpha(0.20f),
@@ -246,7 +282,7 @@ void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float t
     nvgFontSize(vg, 12.0f);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, nvgRGB(255, 255, 255));
-    nvgText(vg, btnX + 28.0f, btnY + btnH * 0.5f, "Hôm nay [Y]", nullptr);
+    nvgText(vg, btnX + 28.0f, btnY + btnH * 0.5f, "Hôm nay [A]", nullptr);
     pushClick(app, btnX, btnY, btnW, btnH, [&app]() { jumpCalToday(app); });
   }
 
@@ -263,142 +299,337 @@ void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float t
                        {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.20f},
                        1.0f, 0.08f);
 
-  // Month Switcher Header
+  // Switcher Header (Month / Year / 30-Year Decade)
+  int decadeStart = (app.calViewYear / 30) * 30;
+  int decadeEnd = decadeStart + 29;
   float hdrY = areaTop + 14.0f;
   drawIcon(vg, IconId::Calendar, x0 + 24.0f, hdrY + 17.0f, 16.0f, theme.primary);
-  char monthTitle[64];
-  std::snprintf(monthTitle, sizeof(monthTitle), "Tháng %02d · %d", app.calViewMonth, app.calViewYear);
-  nvgFontFaceId(vg, f.jakartaSemi);
-  nvgFontSize(vg, 17.0f);
-  nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-  nvgFillColor(vg, nvgRGB(255, 255, 255));
-  nvgText(vg, x0 + 40.0f, hdrY + 17.0f, monthTitle, nullptr);
 
-  // Prev/Next month buttons
+  char hdrTitle[64];
+  float hdrTitleW = 140.0f;
+  if (app.calViewMode == CalViewMode::Month) {
+    std::snprintf(hdrTitle, sizeof(hdrTitle), "Tháng %02d · %d", app.calViewMonth, app.calViewYear);
+    nvgFontFaceId(vg, f.jakartaSemi);
+    nvgFontSize(vg, 17.0f);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgFillColor(vg, nvgRGB(255, 255, 255));
+    nvgText(vg, x0 + 40.0f, hdrY + 17.0f, hdrTitle, nullptr);
+    hdrTitleW = nvgTextBounds(vg, 0, 0, hdrTitle, nullptr, nullptr);
+  } else if (app.calViewMode == CalViewMode::Year) {
+    std::snprintf(hdrTitle, sizeof(hdrTitle), "%d", app.calViewYear);
+    nvgFontFaceId(vg, f.orbitronExtra);
+    nvgFontSize(vg, 26.0f);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    gfx.drawGlowText(vg, x0 + 40.0f, hdrY + 17.0f, hdrTitle, {1, 1, 1, 1},
+                     app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.42f), 14.0f,
+                     {0, 0, 0, 0}, 0.0f);
+    hdrTitleW = nvgTextBounds(vg, 0, 0, hdrTitle, nullptr, nullptr);
+  } else {
+    std::snprintf(hdrTitle, sizeof(hdrTitle), "%d – %d", decadeStart, decadeEnd);
+    nvgFontFaceId(vg, f.orbitronBold);
+    nvgFontSize(vg, 19.0f);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgFillColor(vg, nvgRGB(255, 255, 255));
+    nvgText(vg, x0 + 40.0f, hdrY + 17.0f, hdrTitle, nullptr);
+    hdrTitleW = nvgTextBounds(vg, 0, 0, hdrTitle, nullptr, nullptr);
+  }
+  pushClick(app, x0 + 36.0f, hdrY, hdrTitleW + 16.0f, 34.0f, [&app]() {
+    if (app.settings.buttonSound) app.audio.playUiTick();
+    if (app.calViewMode == CalViewMode::Month) app.calViewMode = CalViewMode::Year;
+    else if (app.calViewMode == CalViewMode::Year) app.calViewMode = CalViewMode::Decade;
+    else app.calViewMode = CalViewMode::Month;
+  });
+
+  // [Y] Mode badge pill
+  const char* badgeTxt = (app.calViewMode == CalViewMode::Month) ? "Tháng [Y]"
+                         : (app.calViewMode == CalViewMode::Year) ? "Năm [Y]" : "30 Năm [Y]";
+  nvgFontFaceId(vg, f.jakartaSemi);
+  nvgFontSize(vg, 10.5f);
+  float badgeW = nvgTextBounds(vg, 0, 0, badgeTxt, nullptr, nullptr) + 16.0f;
+  float badgeX = x0 + 40.0f + hdrTitleW + 12.0f;
+  gfx.drawFrostedPanel(vg, badgeX, hdrY + 6.0f, badgeW, 22.0f, 7.0f,
+                       theme.primary.withAlpha(0.12f), theme.primary.withAlpha(0.36f),
+                       1.0f, 0.02f);
+  nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+  nvgFillColor(vg, nvgRGBAf(0.88f, 0.91f, 1.0f, 0.90f));
+  nvgText(vg, badgeX + badgeW * 0.5f, hdrY + 17.0f, badgeTxt, nullptr);
+  pushClick(app, badgeX, hdrY + 4.0f, badgeW, 26.0f, [&app]() {
+    if (app.settings.buttonSound) app.audio.playUiTick();
+    if (app.calViewMode == CalViewMode::Month) app.calViewMode = CalViewMode::Year;
+    else if (app.calViewMode == CalViewMode::Year) app.calViewMode = CalViewMode::Decade;
+    else app.calViewMode = CalViewMode::Month;
+  });
+
+  // Prev/Next header buttons (highlighted with theme.primary when calArrowFocus active)
   float prevBtnX = x0 + leftW - 16.0f - 74.0f;
   float nextBtnX = x0 + leftW - 16.0f - 34.0f;
+  ColorRGBA arrowBg = app.calArrowFocus ? theme.primary.withAlpha(0.22f)
+                                        : ColorRGBA{11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.36f};
+  ColorRGBA arrowBorder = app.calArrowFocus ? theme.primary
+                                            : ColorRGBA{165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f};
+  ColorRGBA arrowGlow = app.calArrowFocus ? theme.primary.withAlpha(0.35f) : ColorRGBA{0, 0, 0, 0};
+
   gfx.drawFrostedPanel(vg, prevBtnX, hdrY, 34.0f, 34.0f, 10.0f,
-                       {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.36f},
-                       {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f},
-                       1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.24f);
+                       arrowBg, arrowBorder, app.calArrowFocus ? 1.4f : 1.0f, 0.04f,
+                       arrowGlow, app.calArrowFocus ? 10.0f : 0.0f);
   drawIcon(vg, IconId::ChevronLeft, prevBtnX + 17.0f, hdrY + 17.0f, 15.0f, {0.9f, 0.92f, 1.0f, 0.95f});
-  pushClick(app, prevBtnX, hdrY, 34.0f, 34.0f, [&app]() { shiftCalMonth(app, -1); });
+  pushClick(app, prevBtnX, hdrY, 34.0f, 34.0f, [&app]() {
+    if (app.calViewMode == CalViewMode::Month) shiftCalMonth(app, -1);
+    else if (app.calViewMode == CalViewMode::Year) shiftCalYear(app, -1);
+    else shiftCalYear(app, -30);
+  });
 
   gfx.drawFrostedPanel(vg, nextBtnX, hdrY, 34.0f, 34.0f, 10.0f,
-                       {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.36f},
-                       {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f},
-                       1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.24f);
+                       arrowBg, arrowBorder, app.calArrowFocus ? 1.4f : 1.0f, 0.04f,
+                       arrowGlow, app.calArrowFocus ? 10.0f : 0.0f);
   drawIcon(vg, IconId::ChevronRight, nextBtnX + 17.0f, hdrY + 17.0f, 15.0f, {0.9f, 0.92f, 1.0f, 0.95f});
-  pushClick(app, nextBtnX, hdrY, 34.0f, 34.0f, [&app]() { shiftCalMonth(app, 1); });
+  pushClick(app, nextBtnX, hdrY, 34.0f, 34.0f, [&app]() {
+    if (app.calViewMode == CalViewMode::Month) shiftCalMonth(app, 1);
+    else if (app.calViewMode == CalViewMode::Year) shiftCalYear(app, 1);
+    else shiftCalYear(app, 30);
+  });
 
-  // Weekday headers
   const float gridX = x0 + 16.0f;
   const float gridW = leftW - 32.0f;
-  const float cellGap = 4.0f;
-  const float cellW = (gridW - cellGap * 6.0f) / 7.0f;
-  const float wdY = hdrY + 46.0f;
 
-  nvgFontFaceId(vg, f.jakartaSemi);
-  nvgFontSize(vg, 11.5f);
-  nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-  for (int i = 0; i < 7; ++i) {
-    nvgFillColor(vg, i >= 5 ? theme.primary.toNvg(1.0f) : nvgRGBAf(0.88f, 0.91f, 1.0f, 0.72f));
-    nvgText(vg, gridX + i * (cellW + cellGap) + cellW * 0.5f, wdY, kCalWeekdaysHdr[i], nullptr);
-  }
+  if (app.calViewMode == CalViewMode::Month) {
+    // Weekday headers
+    const float cellGap = 4.0f;
+    const float cellW = (gridW - cellGap * 6.0f) / 7.0f;
+    const float wdY = hdrY + 46.0f;
 
-  // 42 cells (6 rows x 7 cols)
-  int firstWday = weekdayFromYmd(app.calViewYear, app.calViewMonth, 1);
-  int mondayIdx = (firstWday + 6) % 7;
-  int startY = app.calViewYear, startM = app.calViewMonth, startD = 1;
-  shiftYmd(startY, startM, startD, -mondayIdx);
-
-  const float cellsTop = wdY + 14.0f;
-  const float cellsBot = areaTop + areaH - 14.0f;
-  const float cellH = (cellsBot - cellsTop - cellGap * 5.0f) / 6.0f;
-
-  for (int i = 0; i < 42; ++i) {
-    int cyY = startY, cyM = startM, cyD = startD;
-    shiftYmd(cyY, cyM, cyD, i);
-
-    int col = i % 7;
-    int row = i / 7;
-    float cxPos = gridX + col * (cellW + cellGap);
-    float cyPos = cellsTop + row * (cellH + cellGap);
-
-    bool inCurMonth = (cyM == app.calViewMonth && cyY == app.calViewYear);
-    bool isSelected = (cyD == app.calSelDay && cyM == app.calSelMonth && cyY == app.calSelYear);
-    bool isToday = (cyD == todayD && cyM == todayM && cyY == todayY);
-    int dow = weekdayFromYmd(cyY, cyM, cyD);
-    bool isWeekend = (dow == 0 || dow == 6);
-
-    VietnameseLunarDate lunar = getVietnameseLunarDate(cyD, cyM, cyY);
-    bool isLunarSpecial = (lunar.day == 1 || lunar.day == 15);
-
-    if (isSelected) {
-      gfx.drawGradientButton(vg, cxPos, cyPos, cellW, cellH, 10.0f,
-                             theme.primary.withAlpha(0.30f), theme.secondary.withAlpha(0.24f),
-                             theme.primary.withAlpha(0.92f), 1.3f,
-                             app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.28f),
-                             app.settings.ecoMode ? 0.0f : 16.0f);
-    } else if (isToday) {
-      gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 10.0f,
-                           theme.accent.withAlpha(0.06f), theme.accent.withAlpha(0.42f),
-                           1.0f, 0.03f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.16f);
-    } else if (inCurMonth) {
-      nvgBeginPath(vg);
-      nvgRoundedRect(vg, cxPos, cyPos, cellW, cellH, 10.0f);
-      nvgFillColor(vg, nvgRGBAf(11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.24f));
-      nvgFill(vg);
-      nvgStrokeWidth(vg, 1.0f);
-      nvgStrokeColor(vg, nvgRGBAf(165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.12f));
-      nvgStroke(vg);
-    }
-
-    // Solar day number
-    char solBuf[8];
-    std::snprintf(solBuf, sizeof(solBuf), "%d", cyD);
-    nvgFontFaceId(vg, f.orbitronBold);
-    nvgFontSize(vg, 15.5f);
+    nvgFontFaceId(vg, f.jakartaSemi);
+    nvgFontSize(vg, 11.5f);
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-    NVGcolor numCol;
-    if (!inCurMonth) numCol = nvgRGBAf(199.0f / 255.0f, 210.0f / 255.0f, 254.0f / 255.0f, 0.36f);
-    else if (isWeekend && !isSelected) numCol = nvgRGBAf(1.0f, 0.80f, 0.83f, 0.96f);
-    else numCol = nvgRGB(255, 255, 255);
-    nvgFillColor(vg, numCol);
-    nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.37f, solBuf, nullptr);
-
-    // Lunar day text
-    char lunBuf[16];
-    if (lunar.day == 1) {
-      std::snprintf(lunBuf, sizeof(lunBuf), "%d/%d%s", lunar.day, lunar.month, lunar.isLeap ? "N" : "");
-    } else {
-      std::snprintf(lunBuf, sizeof(lunBuf), "%d", lunar.day);
+    for (int i = 0; i < 7; ++i) {
+      nvgFillColor(vg, i >= 5 ? theme.primary.toNvg(1.0f) : nvgRGBAf(0.88f, 0.91f, 1.0f, 0.72f));
+      nvgText(vg, gridX + i * (cellW + cellGap) + cellW * 0.5f, wdY, kCalWeekdaysHdr[i], nullptr);
     }
-    nvgFontFaceId(vg, f.jakartaMedium);
-    nvgFontSize(vg, 10.0f);
-    NVGcolor lunCol;
-    if (!inCurMonth) lunCol = nvgRGBAf(199.0f / 255.0f, 210.0f / 255.0f, 254.0f / 255.0f, 0.32f);
-    else if (isLunarSpecial) lunCol = theme.accent.toNvg(1.0f);
-    else if (!lunar.holidayLabel.empty()) lunCol = theme.primary.toNvg(1.0f);
-    else lunCol = nvgRGBAf(224.0f / 255.0f, 231.0f / 255.0f, 1.0f, 0.64f);
-    nvgFillColor(vg, lunCol);
-    nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.74f, lunBuf, nullptr);
 
-    if (isToday) {
-      nvgBeginPath(vg);
-      nvgCircle(vg, cxPos + cellW - 7.0f, cyPos + 7.0f, 3.0f);
+    // 42 cells (6 rows x 7 cols)
+    int firstWday = weekdayFromYmd(app.calViewYear, app.calViewMonth, 1);
+    int mondayIdx = (firstWday + 6) % 7;
+    int startY = app.calViewYear, startM = app.calViewMonth, startD = 1;
+    shiftYmd(startY, startM, startD, -mondayIdx);
+
+    const float cellsTop = wdY + 14.0f;
+    const float cellsBot = areaTop + areaH - 14.0f;
+    const float cellH = (cellsBot - cellsTop - cellGap * 5.0f) / 6.0f;
+
+    for (int i = 0; i < 42; ++i) {
+      int cyY = startY, cyM = startM, cyD = startD;
+      shiftYmd(cyY, cyM, cyD, i);
+
+      int col = i % 7;
+      int row = i / 7;
+      float cxPos = gridX + col * (cellW + cellGap);
+      float cyPos = cellsTop + row * (cellH + cellGap);
+
+      bool inCurMonth = (cyM == app.calViewMonth && cyY == app.calViewYear);
+      bool isSelected = (cyD == app.calSelDay && cyM == app.calSelMonth && cyY == app.calSelYear);
+      bool isToday = (cyD == todayD && cyM == todayM && cyY == todayY);
+      int dow = weekdayFromYmd(cyY, cyM, cyD);
+      bool isWeekend = (dow == 0 || dow == 6);
+
+      VietnameseLunarDate lunar = getVietnameseLunarDate(cyD, cyM, cyY);
+      bool isLunarSpecial = (lunar.day == 1 || lunar.day == 15);
+
+      if (isSelected) {
+        gfx.drawGradientButton(vg, cxPos, cyPos, cellW, cellH, 10.0f,
+                               theme.primary.withAlpha(0.30f), theme.secondary.withAlpha(0.24f),
+                               theme.primary.withAlpha(0.92f), 1.3f,
+                               app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.28f),
+                               app.settings.ecoMode ? 0.0f : 16.0f);
+      } else if (isToday) {
+        gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 10.0f,
+                             theme.accent.withAlpha(0.08f), theme.accent.withAlpha(0.42f),
+                             1.0f, 0.03f);
+      } else if (inCurMonth) {
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, cxPos, cyPos, cellW, cellH, 10.0f);
+        nvgFillColor(vg, nvgRGBAf(11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.24f));
+        nvgFill(vg);
+        nvgStrokeWidth(vg, 1.0f);
+        nvgStrokeColor(vg, nvgRGBAf(165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.12f));
+        nvgStroke(vg);
+      }
+
+      // Solar day number
+      char solBuf[8];
+      std::snprintf(solBuf, sizeof(solBuf), "%d", cyD);
+      nvgFontFaceId(vg, f.orbitronBold);
+      nvgFontSize(vg, 15.5f);
+      nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+      NVGcolor numCol;
+      if (!inCurMonth) numCol = nvgRGBAf(199.0f / 255.0f, 210.0f / 255.0f, 254.0f / 255.0f, 0.36f);
+      else if (isWeekend && !isSelected) numCol = nvgRGBAf(1.0f, 0.80f, 0.83f, 0.96f);
+      else numCol = nvgRGB(255, 255, 255);
+      nvgFillColor(vg, numCol);
+      nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.37f, solBuf, nullptr);
+
+      // Lunar day text
+      char lunBuf[16];
+      if (lunar.day == 1) {
+        std::snprintf(lunBuf, sizeof(lunBuf), "%d/%d%s", lunar.day, lunar.month, lunar.isLeap ? "N" : "");
+      } else {
+        std::snprintf(lunBuf, sizeof(lunBuf), "%d", lunar.day);
+      }
+      nvgFontFaceId(vg, f.jakartaMedium);
+      nvgFontSize(vg, 10.0f);
+      NVGcolor lunCol;
+      if (!inCurMonth) lunCol = nvgRGBAf(199.0f / 255.0f, 210.0f / 255.0f, 254.0f / 255.0f, 0.32f);
+      else if (isLunarSpecial) lunCol = theme.accent.toNvg(1.0f);
+      else if (!lunar.holidayLabel.empty()) lunCol = theme.primary.toNvg(1.0f);
+      else lunCol = nvgRGBAf(224.0f / 255.0f, 231.0f / 255.0f, 1.0f, 0.64f);
+      nvgFillColor(vg, lunCol);
+      nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.74f, lunBuf, nullptr);
+
+      if (isToday) {
+        nvgBeginPath(vg);
+        nvgCircle(vg, cxPos + cellW - 7.0f, cyPos + 7.0f, 3.0f);
+        nvgFillColor(vg, theme.accent.toNvg(1.0f));
+        nvgFill(vg);
+      }
+
+      pushClick(app, cxPos, cyPos, cellW, cellH, [&app, cyY, cyM, cyD]() {
+        if (app.settings.buttonSound) app.audio.playUiTick();
+        app.calSelYear = cyY;
+        app.calSelMonth = cyM;
+        app.calSelDay = cyD;
+        app.calViewYear = cyY;
+        app.calViewMonth = cyM;
+      });
+    }
+  } else if (app.calViewMode == CalViewMode::Year) {
+    // 1-Year View: 4x3 Month Grid
+    const float cellsTop = hdrY + 46.0f;
+    const float cellsBot = areaTop + areaH - 14.0f;
+    const float cellGap = 8.0f;
+    const float cellW = (gridW - cellGap * 3.0f) / 4.0f;
+    const float cellH = (cellsBot - cellsTop - cellGap * 2.0f) / 3.0f;
+
+    for (int m = 1; m <= 12; ++m) {
+      int col = (m - 1) % 4;
+      int row = (m - 1) / 4;
+      float cxPos = gridX + col * (cellW + cellGap);
+      float cyPos = cellsTop + row * (cellH + cellGap);
+
+      bool isSelMo = (m == app.calViewMonth);
+      bool isCurMo = (app.calViewYear == todayY && m == todayM);
+      int daysInMo = daysInMonth(app.calViewYear, m);
+      VietnameseLunarDate firstLun = getVietnameseLunarDate(1, m, app.calViewYear);
+
+      if (isSelMo) {
+        gfx.drawGradientButton(vg, cxPos, cyPos, cellW, cellH, 12.0f,
+                               theme.primary.withAlpha(0.28f), theme.secondary.withAlpha(0.22f),
+                               theme.primary.withAlpha(0.88f), 1.3f,
+                               app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.24f),
+                               app.settings.ecoMode ? 0.0f : 14.0f);
+      } else if (isCurMo) {
+        gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 12.0f,
+                             theme.accent.withAlpha(0.08f), theme.accent.withAlpha(0.45f), 1.0f, 0.04f);
+      } else {
+        gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 12.0f,
+                             {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.26f},
+                             {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.14f}, 1.0f, 0.03f);
+      }
+
+      char mTitle[16];
+      std::snprintf(mTitle, sizeof(mTitle), "T%02d", m);
+      nvgFontFaceId(vg, f.orbitronExtra);
+      nvgFontSize(vg, 22.0f);
+      nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+      nvgFillColor(vg, nvgRGB(255, 255, 255));
+      nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.34f, mTitle, nullptr);
+
+      char mSub[32];
+      std::snprintf(mSub, sizeof(mSub), "Tháng %d · %dn", m, daysInMo);
+      nvgFontFaceId(vg, f.jakartaMedium);
+      nvgFontSize(vg, 11.5f);
+      nvgFillColor(vg, nvgRGBAf(0.88f, 0.91f, 1.0f, 0.82f));
+      nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.62f, mSub, nullptr);
+
+      char mLun[24];
+      std::snprintf(mLun, sizeof(mLun), "ÂL T%d%s", firstLun.month, firstLun.isLeap ? "N" : "");
+      nvgFontSize(vg, 10.5f);
       nvgFillColor(vg, theme.accent.toNvg(1.0f));
-      nvgFill(vg);
-    }
+      nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.81f, mLun, nullptr);
 
-    pushClick(app, cxPos, cyPos, cellW, cellH, [&app, cyY, cyM, cyD]() {
-      if (app.settings.buttonSound) app.audio.playUiTick();
-      app.calSelYear = cyY;
-      app.calSelMonth = cyM;
-      app.calSelDay = cyD;
-      app.calViewYear = cyY;
-      app.calViewMonth = cyM;
-    });
+      if (isCurMo) {
+        nvgBeginPath(vg);
+        nvgCircle(vg, cxPos + cellW - 9.0f, cyPos + 9.0f, 3.0f);
+        nvgFillColor(vg, theme.accent.toNvg(1.0f));
+        nvgFill(vg);
+      }
+
+      pushClick(app, cxPos, cyPos, cellW, cellH, [&app, m]() {
+        if (app.settings.buttonSound) app.audio.playUiTick();
+        app.calViewMonth = m;
+        int maxD = daysInMonth(app.calViewYear, m);
+        app.calSelYear = app.calViewYear;
+        app.calSelMonth = m;
+        app.calSelDay = std::min(app.calSelDay, maxD);
+        app.calViewMode = CalViewMode::Month;
+      });
+    }
+  } else {
+    // 30-Year Decade View: 6x5 Year Grid
+    const float cellsTop = hdrY + 46.0f;
+    const float cellsBot = areaTop + areaH - 14.0f;
+    const float cellGap = 6.0f;
+    const float cellW = (gridW - cellGap * 5.0f) / 6.0f;
+    const float cellH = (cellsBot - cellsTop - cellGap * 4.0f) / 5.0f;
+
+    for (int i = 0; i < 30; ++i) {
+      int yr = decadeStart + i;
+      int col = i % 6;
+      int row = i / 6;
+      float cxPos = gridX + col * (cellW + cellGap);
+      float cyPos = cellsTop + row * (cellH + cellGap);
+
+      bool isSelYr = (yr == app.calViewYear);
+      bool isCurYr = (yr == todayY);
+
+      if (isSelYr) {
+        gfx.drawGradientButton(vg, cxPos, cyPos, cellW, cellH, 11.0f,
+                               theme.primary.withAlpha(0.28f), theme.secondary.withAlpha(0.22f),
+                               theme.primary.withAlpha(0.88f), 1.3f,
+                               app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.24f),
+                               app.settings.ecoMode ? 0.0f : 14.0f);
+      } else if (isCurYr) {
+        gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 11.0f,
+                             theme.accent.withAlpha(0.08f), theme.accent.withAlpha(0.45f), 1.0f, 0.04f);
+      } else {
+        gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 11.0f,
+                             {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.24f},
+                             {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.14f}, 1.0f, 0.03f);
+      }
+
+      char yBuf[16];
+      std::snprintf(yBuf, sizeof(yBuf), "%d", yr);
+      nvgFontFaceId(vg, f.orbitronBold);
+      nvgFontSize(vg, 16.5f);
+      nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+      nvgFillColor(vg, nvgRGB(255, 255, 255));
+      nvgText(vg, cxPos + cellW * 0.5f, cyPos + cellH * 0.5f, yBuf, nullptr);
+
+      if (isCurYr) {
+        nvgBeginPath(vg);
+        nvgCircle(vg, cxPos + cellW - 8.0f, cyPos + 8.0f, 3.0f);
+        nvgFillColor(vg, theme.accent.toNvg(1.0f));
+        nvgFill(vg);
+      }
+
+      pushClick(app, cxPos, cyPos, cellW, cellH, [&app, yr]() {
+        if (app.settings.buttonSound) app.audio.playUiTick();
+        app.calViewYear = yr;
+        int maxD = daysInMonth(yr, app.calViewMonth);
+        app.calSelYear = yr;
+        app.calSelMonth = app.calViewMonth;
+        app.calSelDay = std::min(app.calSelDay, maxD);
+        app.calViewMode = CalViewMode::Year;
+      });
+    }
   }
 
   // --- Right Column: Large Borderless Day Sheet ---
@@ -479,16 +710,59 @@ void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float t
 }
 
 bool handleCalendarX55(AppRuntime& app, X55Button btn) {
-  if (btn == X55Button::LEFT) { shiftCalDay(app, -1); return true; }
-  if (btn == X55Button::RIGHT) { shiftCalDay(app, 1); return true; }
-  if (btn == X55Button::UP) { shiftCalDay(app, -7); return true; }
-  if (btn == X55Button::DOWN) { shiftCalDay(app, 7); return true; }
-  if (btn == X55Button::X) { shiftCalMonth(app, 1); return true; }
-  if (btn == X55Button::Y || btn == X55Button::A) { jumpCalToday(app); return true; }
+  if (btn == X55Button::X) {
+    if (app.settings.buttonSound) app.audio.playUiTick();
+    app.calArrowFocus = !app.calArrowFocus;
+    return true;
+  }
+  if (btn == X55Button::Y) {
+    if (app.settings.buttonSound) app.audio.playUiTick();
+    if (app.calViewMode == CalViewMode::Month) app.calViewMode = CalViewMode::Year;
+    else if (app.calViewMode == CalViewMode::Year) app.calViewMode = CalViewMode::Decade;
+    else app.calViewMode = CalViewMode::Month;
+    return true;
+  }
+  if (btn == X55Button::A) {
+    jumpCalToday(app);
+    return true;
+  }
   if (btn == X55Button::B) {
     if (app.settings.buttonSound) app.audio.playUiTick();
     switchMode(app, AppMode::Clock);
     return true;
+  }
+
+  if (app.calArrowFocus) {
+    if (btn == X55Button::LEFT) {
+      if (app.calViewMode == CalViewMode::Month) shiftCalMonth(app, -1);
+      else if (app.calViewMode == CalViewMode::Year) shiftCalYear(app, -1);
+      else shiftCalYear(app, -30);
+      return true;
+    }
+    if (btn == X55Button::RIGHT) {
+      if (app.calViewMode == CalViewMode::Month) shiftCalMonth(app, 1);
+      else if (app.calViewMode == CalViewMode::Year) shiftCalYear(app, 1);
+      else shiftCalYear(app, 30);
+      return true;
+    }
+    return true;
+  }
+
+  if (app.calViewMode == CalViewMode::Month) {
+    if (btn == X55Button::LEFT) { shiftCalDay(app, -1); return true; }
+    if (btn == X55Button::RIGHT) { shiftCalDay(app, 1); return true; }
+    if (btn == X55Button::UP) { shiftCalDay(app, -7); return true; }
+    if (btn == X55Button::DOWN) { shiftCalDay(app, 7); return true; }
+  } else if (app.calViewMode == CalViewMode::Year) {
+    if (btn == X55Button::LEFT) { shiftCalSelectedMonth(app, -1); return true; }
+    if (btn == X55Button::RIGHT) { shiftCalSelectedMonth(app, 1); return true; }
+    if (btn == X55Button::UP) { shiftCalSelectedMonth(app, -4); return true; }
+    if (btn == X55Button::DOWN) { shiftCalSelectedMonth(app, 4); return true; }
+  } else {
+    if (btn == X55Button::LEFT) { shiftCalYear(app, -1); return true; }
+    if (btn == X55Button::RIGHT) { shiftCalYear(app, 1); return true; }
+    if (btn == X55Button::UP) { shiftCalYear(app, -6); return true; }
+    if (btn == X55Button::DOWN) { shiftCalYear(app, 6); return true; }
   }
   return false;
 }
@@ -497,7 +771,8 @@ bool handleCalendarX55(AppRuntime& app, X55Button btn) {
 // 2. STOPWATCH VIEW
 // =============================================================================
 
-void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot) {
+void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top, float bot,
+                         float containerAlpha) {
   const auto& theme = app.smoothTheme.current();
   const auto& f = gfx.fonts();
 
@@ -554,29 +829,27 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
   drawFixedSlotClockString(vg, startX + mainW + gap, digitsY, centStep, centDot, centStr,
                            theme.accent.toNvg(1.0f));
 
-  // Glossy floor reflection fading smoothly out as laps drawer opens
+  // Glossy floor reflection fading smoothly out as laps drawer opens (GLES2 shader mask, zero lines)
   if (!app.settings.ecoMode && (1.0f - e) > 0.02f) {
-    const float refTop = digitsY + 12.0f;
-    const float refH = 54.0f;
-    const int strips = 8;
+    const float refTop = digitsY + 8.0f;
+    const float refH = 74.0f;
     float fadeRef = 1.0f - e;
-    for (int i = 0; i < strips; ++i) {
-      float sy = refTop + float(i) * (refH / float(strips));
-      float sh = refH / float(strips) + 0.5f;
-      float alpha = 0.24f * fadeRef * std::pow(1.0f - float(i) / float(strips), 1.7f);
-      nvgSave(vg);
-      nvgIntersectScissor(vg, 0.0f, sy, float(SCREEN_W), sh);
-      nvgTranslate(vg, 0.0f, refTop * 2.0f + 10.0f);
-      nvgScale(vg, 1.0f, -0.68f);
-      nvgFontFaceId(vg, f.orbitronExtra);
-      nvgFontSize(vg, mainFontPx);
-      drawFixedSlotClockString(vg, startX, digitsY, mainStep, mainColon, sw.main, theme.primary.toNvg(alpha));
-      nvgFontFaceId(vg, f.orbitronBold);
-      nvgFontSize(vg, centFontPx);
-      drawFixedSlotClockString(vg, startX + mainW + gap, digitsY, centStep, centDot, centStr,
-                               theme.accent.toNvg(alpha));
-      nvgRestore(vg);
-    }
+    gfx.beginMaskCapture(vg);
+    nvgSave(vg);
+    nvgTranslate(vg, 0.0f, refTop);
+    nvgScale(vg, 1.0f, -0.60f);
+    nvgFontBlur(vg, 1.5f);
+    nvgFontFaceId(vg, f.orbitronExtra);
+    nvgFontSize(vg, mainFontPx);
+    drawFixedSlotClockString(vg, startX, 0.0f, mainStep, mainColon, sw.main, theme.primary.toNvg(1.0f));
+    nvgFontFaceId(vg, f.orbitronBold);
+    nvgFontSize(vg, centFontPx);
+    drawFixedSlotClockString(vg, startX + mainW + gap, 0.0f, centStep, centDot, centStr,
+                             theme.accent.toNvg(1.0f));
+    nvgFontBlur(vg, 0.0f);
+    nvgRestore(vg);
+    gfx.endMaskVertFade(vg, refTop, refH, 0.24f * fadeRef, 0.08f * fadeRef, 0.0f, 0.55f,
+                        containerAlpha, 1);
   }
 
   // Action Controls Row
@@ -1298,7 +1571,7 @@ void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top
       gfx.drawFrostedPanel(vg, pvX, ayMid - 20.0f, 40.0f, 40.0f, 11.0f,
                            {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.34f},
                            {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f},
-                           1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.25f);
+                           1.0f, 0.04f);
       drawIcon(vg, IconId::VolumeOn, pvX + 20.0f, ayMid, 16.0f, {0.82f, 0.86f, 1.0f, 0.9f});
       if (isFocused && app.focusedAlarmAction == 0) {
         gfx.drawFocusOutline(vg, pvX - 2.0f, ayMid - 22.0f, 44.0f, 44.0f, 12.0f, 0.95f, theme.accent);
@@ -1511,7 +1784,7 @@ void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top
       bool dFocus = (app.alarmModalRow == 3 && app.alarmFocusedDay == d);
       drawGlassButton(vg, gfx, dx, dayGridY, dayW, dayH, 9.0f, theme,
                       false, false, sel, false, app.settings.ecoMode);
-      if (dFocus) gfx.drawFocusOutline(vg, dx - 1.5f, dayGridY - 1.5f, dayW + 3.0f, dayH + 3.0f, 10.0f, 0.95f);
+      if (dFocus) gfx.drawFocusOutline(vg, dx - 1.5f, dayGridY - 1.5f, dayW + 3.0f, dayH + 3.0f, 10.0f, 0.95f, theme.primary);
       nvgFontFaceId(vg, f.jakartaSemi);
       nvgFontSize(vg, 12.5f);
       nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
@@ -1613,14 +1886,14 @@ void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top
     nvgFillColor(vg, nvgRGBAf(0.82f, 0.86f, 1.0f, 0.9f));
     nvgText(vg, cancelX + cancelW * 0.5f, ftrY + btnH * 0.5f, "Hủy", nullptr);
     if (app.alarmModalRow == 5 && app.alarmModalBtn == 1) {
-      gfx.drawFocusOutline(vg, cancelX, ftrY, cancelW, btnH, 10.0f, 0.92f);
+      gfx.drawFocusOutline(vg, cancelX, ftrY, cancelW, btnH, 10.0f, 0.92f, theme.primary);
     }
     pushClick(app, cancelX, ftrY, cancelW, btnH, [&app]() { app.alarmModalOpen = false; });
 
     drawGlassButton(vg, gfx, saveX, ftrY, saveW, btnH, 11.0f, theme,
                     true, false, false, false, app.settings.ecoMode);
     if (app.alarmModalRow == 5 && app.alarmModalBtn == 0) {
-      gfx.drawFocusOutline(vg, saveX - 2.0f, ftrY - 2.0f, saveW + 4.0f, btnH + 4.0f, 12.0f, 0.95f);
+      gfx.drawFocusOutline(vg, saveX - 2.0f, ftrY - 2.0f, saveW + 4.0f, btnH + 4.0f, 12.0f, 0.95f, theme.primary);
     }
     nvgFillColor(vg, nvgRGB(255, 255, 255));
     nvgText(vg, saveX + saveW * 0.5f, ftrY + btnH * 0.5f, "Lưu báo thức [A]", nullptr);
