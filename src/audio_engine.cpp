@@ -16,18 +16,39 @@ float detuneRatio(float cents) {
   return std::pow(2.0f, cents / 1200.0f);
 }
 
-float oscSample(int waveInt, float phase) {
+float polyBlep(float t, float dt) {
+  if (t < dt) {
+    t /= dt;
+    return t + t - t * t - 1.0f;
+  }
+  if (t > 1.0f - dt) {
+    t = (t - 1.0f) / dt;
+    return t * t + t + t + 1.0f;
+  }
+  return 0.0f;
+}
+
+float oscSample(int waveInt, float phase, float dtPhase) {
   float p = phase - std::floor(phase);
   switch (waveInt) {
     case 0: // Sine
       return std::sin(p * 2.0f * kPi);
     case 1: // Triangle
       return 1.0f - 4.0f * std::fabs(p - 0.5f);
-    case 2: // Sawtooth
-      return 2.0f * p - 1.0f;
-    case 3: // Square
-    default:
-      return (p < 0.5f) ? 0.9f : -0.9f;
+    case 2: { // Bandlimited Sawtooth (PolyBLEP eliminates mosquito-like aliasing buzz)
+      float s = 2.0f * p - 1.0f;
+      s -= polyBlep(p, dtPhase);
+      return s;
+    }
+    case 3: // Bandlimited Square
+    default: {
+      float s = (p < 0.5f) ? 0.9f : -0.9f;
+      s += polyBlep(p, dtPhase) * 0.9f;
+      float pHalf = p + 0.5f;
+      if (pHalf >= 1.0f) pHalf -= 1.0f;
+      s -= polyBlep(pHalf, dtPhase) * 0.9f;
+      return s;
+    }
   }
 }
 
@@ -147,7 +168,7 @@ void AudioEngine::syncAmbientMusic(bool enabled, BackdropStyle style) {
     if (!v.isAlarm) v.active = false;
   }
   synthAmbientActive_ = true;
-  ambientTargetGain_ = 0.34f;
+  ambientTargetGain_ = 0.64f;
   ambientStep_ = 0;
 
   static const float kPeriods[14] = {
@@ -213,12 +234,12 @@ void AudioEngine::scheduleSynthChordBar(BackdropStyle style, int step) {
     v.wave = wave;
     v.freq = freq * (detuneCents != 0.0f ? detuneRatio(detuneCents) : 1.0f);
     v.targetFreq = v.freq;
-    v.lpfCutoff = cutoff;
-    v.lpfEndCutoff = std::max(240.0f, cutoff * 0.45f);
+    v.lpfCutoff = std::max(cutoff, 900.0f);
+    v.lpfEndCutoff = std::max(520.0f, cutoff * 0.58f);
     v.gainPeak = vol;
     v.pan = (detuneCents < 0.0f) ? -0.18f : (detuneCents > 0.0f ? 0.18f : 0.0f);
     v.delay = delay;
-    v.attack = std::min(0.6f, dur * 0.25f);
+    v.attack = std::max(0.025f, std::min(0.6f, dur * 0.25f));
     v.decay = std::min(1.1f, dur * 0.4f);
     v.totalDur = dur;
     v.isAlarm = false;
@@ -243,9 +264,9 @@ void AudioEngine::scheduleSynthChordBar(BackdropStyle style, int step) {
         {164.81f, 207.65f, 246.94f, 329.63f},
     };
     const auto& c = kChords[step % kChords.size()];
-    addChord(c, 4.3f, 0.095f, WaveType::Sawtooth, 920.0f);
+    addChord(c, 4.3f, 0.105f, WaveType::Sawtooth, 1450.0f);
     for (int b = 0; b < 8; ++b) {
-      addNote(c[0] * 0.5f, b * 0.5f, 0.42f, 0.11f, WaveType::Triangle, 540.0f);
+      addNote(c[0] * 0.5f, b * 0.5f, 0.42f, 0.125f, WaveType::Triangle, 950.0f);
     }
     const float offsets[4] = {0.0f, 1.0f, 2.25f, 3.0f};
     for (int idx = 0; idx < 4; ++idx) {
@@ -340,12 +361,12 @@ void AudioEngine::scheduleSynthChordBar(BackdropStyle style, int step) {
         {146.83f, 220.0f, 277.18f, 329.63f}, {138.59f, 207.65f, 246.94f, 329.63f},
     };
     const auto& c = kChords[step % kChords.size()];
-    addChord(c, 4.3f, 0.095f, WaveType::Sawtooth, 880.0f);
+    addChord(c, 4.3f, 0.105f, WaveType::Sawtooth, 1400.0f);
     for (int b = 0; b < 8; ++b) {
-      addNote(c[0] * 0.5f, b * 0.5f, 0.38f, 0.115f, WaveType::Triangle, 520.0f);
+      addNote(c[0] * 0.5f, b * 0.5f, 0.38f, 0.125f, WaveType::Triangle, 920.0f);
     }
-    addNote(c[2] * 2.0f, 0.5f, 1.3f, 0.045f, WaveType::Triangle, 1750.0f);
-    addNote(c[(step + 1) % c.size()] * 2.0f, 2.25f, 1.4f, 0.04f, WaveType::Sine, 1750.0f);
+    addNote(c[2] * 2.0f, 0.5f, 1.3f, 0.055f, WaveType::Triangle, 1950.0f);
+    addNote(c[(step + 1) % c.size()] * 2.0f, 2.25f, 1.4f, 0.05f, WaveType::Sine, 1950.0f);
   } else if (style == BackdropStyle::Tunnel) {
     static const std::vector<std::vector<float>> kChords = {
         {196.0f, 233.08f, 293.66f, 349.23f}, {155.56f, 196.0f, 233.08f, 293.66f},
@@ -354,11 +375,11 @@ void AudioEngine::scheduleSynthChordBar(BackdropStyle style, int step) {
         {155.56f, 233.08f, 293.66f, 392.0f}, {146.83f, 196.0f, 220.0f, 293.66f},
     };
     const auto& c = kChords[step % kChords.size()];
-    addChord(c, 4.3f, 0.095f, WaveType::Sawtooth, 780.0f);
-    addNote(c[0] * 0.5f, 0.0f, 3.9f, 0.11f, WaveType::Sine, 420.0f);
+    addChord(c, 4.3f, 0.105f, WaveType::Sawtooth, 1320.0f);
+    addNote(c[0] * 0.5f, 0.0f, 3.9f, 0.125f, WaveType::Sine, 860.0f);
     const float offs[4] = {0.4f, 1.4f, 2.4f, 3.2f};
     for (int i = 0; i < 4; ++i) {
-      addNote(c[(i + step) % c.size()] * 2.0f, offs[i], 0.8f, 0.038f, WaveType::Sine, 1600.0f);
+      addNote(c[(i + step) % c.size()] * 2.0f, offs[i], 0.8f, 0.048f, WaveType::Sine, 1900.0f);
     }
   } else if (style == BackdropStyle::Fireflies) {
     static const std::vector<std::vector<float>> kChords = {
@@ -439,7 +460,7 @@ void AudioEngine::playUiTick() {
   v.targetFreq = 980.0f;
   v.lpfCutoff = 3200.0f;
   v.lpfEndCutoff = 2600.0f;
-  v.gainPeak = 0.08f;
+  v.gainPeak = 0.14f;
   v.attack = 0.004f;
   v.decay = 0.045f;
   v.totalDur = 0.055f;
@@ -455,9 +476,9 @@ void AudioEngine::scheduleAlarmSynthLocked(AlarmSoundId soundId) {
       v.wave = WaveType::Sawtooth;
       v.freq = freqs[i];
       v.targetFreq = freqs[i];
-      v.lpfCutoff = 2200.0f;
-      v.lpfEndCutoff = 600.0f;
-      v.gainPeak = 0.18f;
+      v.lpfCutoff = 2600.0f;
+      v.lpfEndCutoff = 900.0f;
+      v.gainPeak = 0.24f;
       v.delay = i * 0.11f;
       v.attack = 0.02f;
       v.decay = 0.35f;
@@ -474,7 +495,7 @@ void AudioEngine::scheduleAlarmSynthLocked(AlarmSoundId soundId) {
       v.targetFreq = 340.0f;
       v.lpfCutoff = 4000.0f;
       v.lpfEndCutoff = 1200.0f;
-      v.gainPeak = 0.14f;
+      v.gainPeak = 0.20f;
       v.delay = off;
       v.attack = 0.005f;
       v.decay = 0.16f;
@@ -643,10 +664,11 @@ void AudioEngine::mixIntoStream(int16_t* samples, int numFrames) {
         instFreq += std::sin(v.fmPhase * 2.0f * kPi) * depth;
       }
 
-      v.phase += std::max(20.0f, instFreq) * dt;
+      float dtPhase = std::max(20.0f, instFreq) * dt;
+      v.phase += dtPhase;
       if (v.phase >= 1.0f) v.phase -= std::floor(v.phase);
 
-      float raw = oscSample(static_cast<int>(v.wave), v.phase);
+      float raw = oscSample(static_cast<int>(v.wave), v.phase, dtPhase);
       float cutoff = v.lpfCutoff + (v.lpfEndCutoff - v.lpfCutoff) * t;
       float alpha = std::min(0.95f, (2.0f * kPi * cutoff) / (2.0f * kPi * cutoff + kSampleRate));
       v.lpfState += alpha * (raw - v.lpfState);
@@ -668,11 +690,9 @@ void AudioEngine::mixIntoStream(int16_t* samples, int numFrames) {
       v.elapsed += dt;
     }
 
-    // Soft-saturate and mix cleanly with any active SDL_mixer custom file stream
-    float lIn = float(samples[f * 2]) / 32768.0f + left;
-    float rIn = float(samples[f * 2 + 1]) / 32768.0f + right;
-    lIn = std::max(-0.98f, std::min(0.98f, lIn));
-    rIn = std::max(-0.98f, std::min(0.98f, rIn));
+    // Smooth soft-saturate and mix cleanly with any active SDL_mixer custom file stream
+    float lIn = std::tanh((float(samples[f * 2]) / 32768.0f + left) * 0.96f);
+    float rIn = std::tanh((float(samples[f * 2 + 1]) / 32768.0f + right) * 0.96f);
     samples[f * 2] = int16_t(lIn * 32767.0f);
     samples[f * 2 + 1] = int16_t(rIn * 32767.0f);
   }

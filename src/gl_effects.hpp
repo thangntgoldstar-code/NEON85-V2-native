@@ -47,13 +47,14 @@ class GlEffects {
   void drawFrostedPanel(NVGcontext* vg, float x, float y, float w, float h, float radius,
                         ColorRGBA tintColor, ColorRGBA borderColor, float borderWidth = 1.0f,
                         float topSheenAlpha = 0.09f, ColorRGBA shadowGlow = {0, 0, 0, 0},
-                        float shadowSpread = 0.0f);
+                        float shadowSpread = 0.0f, float shadowAlpha = 0.14f,
+                        float blurOpacity = 0.42f);
 
   void drawNeonGlowBox(NVGcontext* vg, float x, float y, float w, float h, float radius,
                        ColorRGBA glowColor, float spread, float baseAlpha);
 
   void drawFocusOutline(NVGcontext* vg, float x, float y, float w, float h, float radius,
-                        float alpha = 0.88f);
+                        float alpha = 0.88f, ColorRGBA col = {1.0f, 1.0f, 1.0f, 1.0f});
 
   void drawGradientButton(NVGcontext* vg, float x, float y, float w, float h, float radius,
                           ColorRGBA startCol, ColorRGBA endCol, ColorRGBA borderCol,

@@ -278,14 +278,16 @@ void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float t
   float prevBtnX = x0 + leftW - 16.0f - 74.0f;
   float nextBtnX = x0 + leftW - 16.0f - 34.0f;
   gfx.drawFrostedPanel(vg, prevBtnX, hdrY, 34.0f, 34.0f, 10.0f,
-                       {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.42f},
-                       {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f}, 1.0f, 0.06f);
+                       {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.36f},
+                       {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f},
+                       1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.24f);
   drawIcon(vg, IconId::ChevronLeft, prevBtnX + 17.0f, hdrY + 17.0f, 15.0f, {0.9f, 0.92f, 1.0f, 0.95f});
   pushClick(app, prevBtnX, hdrY, 34.0f, 34.0f, [&app]() { shiftCalMonth(app, -1); });
 
   gfx.drawFrostedPanel(vg, nextBtnX, hdrY, 34.0f, 34.0f, 10.0f,
-                       {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.42f},
-                       {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f}, 1.0f, 0.06f);
+                       {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.36f},
+                       {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f},
+                       1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.24f);
   drawIcon(vg, IconId::ChevronRight, nextBtnX + 17.0f, hdrY + 17.0f, 15.0f, {0.9f, 0.92f, 1.0f, 0.95f});
   pushClick(app, nextBtnX, hdrY, 34.0f, 34.0f, [&app]() { shiftCalMonth(app, 1); });
 
@@ -334,14 +336,14 @@ void renderCalendarView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float t
 
     if (isSelected) {
       gfx.drawGradientButton(vg, cxPos, cyPos, cellW, cellH, 10.0f,
-                             theme.primary.withAlpha(0.27f), theme.secondary.withAlpha(0.21f),
-                             theme.primary.withAlpha(0.80f), 1.2f,
-                             app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.24f),
-                             app.settings.ecoMode ? 0.0f : 14.0f);
+                             theme.primary.withAlpha(0.30f), theme.secondary.withAlpha(0.24f),
+                             theme.primary.withAlpha(0.92f), 1.3f,
+                             app.settings.ecoMode ? ColorRGBA{0, 0, 0, 0} : theme.primary.withAlpha(0.28f),
+                             app.settings.ecoMode ? 0.0f : 16.0f);
     } else if (isToday) {
       gfx.drawFrostedPanel(vg, cxPos, cyPos, cellW, cellH, 10.0f,
-                           theme.accent.withAlpha(0.11f), theme.accent.withAlpha(0.55f),
-                           1.1f, 0.05f);
+                           theme.accent.withAlpha(0.06f), theme.accent.withAlpha(0.42f),
+                           1.0f, 0.03f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.16f);
     } else if (inCurMonth) {
       nvgBeginPath(vg);
       nvgRoundedRect(vg, cxPos, cyPos, cellW, cellH, 10.0f);
@@ -502,9 +504,16 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
   int64_t elapsed = getStopwatchElapsedMs(app);
   SwFormatted sw = formatSwMs(elapsed);
   bool hasLaps = !app.swLaps.empty();
+  float e = 1.0f - std::pow(1.0f - std::max(0.0f, std::min(1.0f, app.swLapsAnim)), 3.0f);
 
-  float mainFontPx = sw.hasHours ? (hasLaps ? 92.0f : 124.0f) : (hasLaps ? 124.0f : 162.0f);
-  float centFontPx = sw.hasHours ? (hasLaps ? 44.0f : 60.0f) : (hasLaps ? 60.0f : 78.0f);
+  float idleMainPx = sw.hasHours ? 152.0f : 228.0f;
+  float lapsMainPx = sw.hasHours ? 112.0f : 148.0f;
+  float mainFontPx = idleMainPx + (lapsMainPx - idleMainPx) * e;
+
+  float idleCentPx = sw.hasHours ? 74.0f : 106.0f;
+  float lapsCentPx = sw.hasHours ? 54.0f : 70.0f;
+  float centFontPx = idleCentPx + (lapsCentPx - idleCentPx) * e;
+
   float mainStep = mainFontPx * 0.76f;
   float mainColon = mainFontPx * 0.36f;
   float centStep = centFontPx * 0.76f;
@@ -518,7 +527,9 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
   float startX = (float(SCREEN_W) - totalW) * 0.5f;
 
   float midY = (top + bot) * 0.5f;
-  float digitsY = hasLaps ? (top + 148.0f) : (midY - 38.0f);
+  float idleDigitsY = midY - 34.0f;
+  float lapsDigitsY = top + 150.0f;
+  float digitsY = idleDigitsY + (lapsDigitsY - idleDigitsY) * e;
 
   // Main hero digits
   nvgFontFaceId(vg, f.orbitronExtra);
@@ -543,15 +554,16 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
   drawFixedSlotClockString(vg, startX + mainW + gap, digitsY, centStep, centDot, centStr,
                            theme.accent.toNvg(1.0f));
 
-  // Glossy floor reflection when no laps table is open
-  if (!hasLaps && !app.settings.ecoMode) {
+  // Glossy floor reflection fading smoothly out as laps drawer opens
+  if (!app.settings.ecoMode && (1.0f - e) > 0.02f) {
     const float refTop = digitsY + 12.0f;
     const float refH = 54.0f;
     const int strips = 8;
+    float fadeRef = 1.0f - e;
     for (int i = 0; i < strips; ++i) {
       float sy = refTop + float(i) * (refH / float(strips));
       float sh = refH / float(strips) + 0.5f;
-      float alpha = 0.24f * std::pow(1.0f - float(i) / float(strips), 1.7f);
+      float alpha = 0.24f * fadeRef * std::pow(1.0f - float(i) / float(strips), 1.7f);
       nvgSave(vg);
       nvgIntersectScissor(vg, 0.0f, sy, float(SCREEN_W), sh);
       nvgTranslate(vg, 0.0f, refTop * 2.0f + 10.0f);
@@ -568,7 +580,7 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
   }
 
   // Action Controls Row
-  float btnY = hasLaps ? (digitsY + 34.0f) : (digitsY + 86.0f);
+  float btnY = (digitsY + 94.0f) + ((digitsY + 34.0f) - (digitsY + 94.0f)) * e;
   float b1W = 192.0f, b2W = 172.0f, b3W = 160.0f, bGap = 16.0f;
   float rowW = b1W + b2W + b3W + bGap * 2.0f;
   float rx = (float(SCREEN_W) - rowW) * 0.5f;
@@ -634,8 +646,8 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
     pushClick(app, b3X, btnY, b3W, btnH, [&app]() { stopwatchReset(app); });
   }
 
-  // Laps Panel
-  if (hasLaps) {
+  // Laps Panel with smooth reveal
+  if (hasLaps && e > 0.02f) {
     int fastestId = -1, slowestId = -1;
     if (app.swLaps.size() >= 2) {
       int64_t mn = INT64_MAX, mx = -1;
@@ -649,9 +661,14 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
     float panelX = (float(SCREEN_W) - panelW) * 0.5f;
     float panelY = btnY + btnH + 22.0f;
     float rowH = 42.0f;
-    float panelH = std::min(190.0f, bot - panelY - 10.0f);
-    float maxScroll = std::max(0.0f, float(app.swLaps.size()) * rowH - panelH);
+    float panelTargetH = std::min(190.0f, bot - panelY - 10.0f);
+    float panelH = std::max(28.0f, panelTargetH * e);
+    float maxScroll = std::max(0.0f, float(app.swLaps.size()) * rowH - panelTargetH);
     app.swLapsScrollY = std::max(0.0f, std::min(maxScroll, app.swLapsScrollY));
+
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, e);
+    nvgTranslate(vg, 0.0f, (1.0f - e) * 16.0f);
 
     gfx.drawFrostedPanel(vg, panelX, panelY, panelW, panelH, 16.0f,
                          {10.0f / 255.0f, 20.0f / 255.0f, 69.0f / 255.0f, 0.34f},
@@ -712,6 +729,7 @@ void renderStopwatchView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float 
     }
 
     nvgRestore(vg);
+    nvgRestore(vg);
   }
 }
 
@@ -767,14 +785,15 @@ void renderTimerView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top,
     float a0 = -kPi * 0.5f;
     float a1 = a0 + progress * 2.0f * kPi;
     if (!app.settings.ecoMode) {
-      const float widths[3] = {30.0f, 20.0f, 15.0f};
-      const float alphas[3] = {0.14f, 0.24f, 0.38f};
-      for (int i = 0; i < 3; ++i) {
+      for (int s = 6; s >= 0; --s) {
+        float u = float(s) / 6.0f;
+        float w = 13.5f + u * 22.0f;
+        float a = 0.16f * std::exp(-2.8f * u * u);
         nvgBeginPath(vg);
         nvgArc(vg, ringCx, ringCy, ringR, a0, a1, NVG_CW);
         nvgLineCap(vg, NVG_ROUND);
-        nvgStrokeWidth(vg, widths[i]);
-        nvgStrokeColor(vg, ringCol.toNvg(alphas[i]));
+        nvgStrokeWidth(vg, w);
+        nvgStrokeColor(vg, ringCol.toNvg(a));
         nvgStroke(vg);
       }
     }
@@ -1198,6 +1217,8 @@ void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top
     const float cardH = 122.0f;
     int rows = (int(app.alarms.size()) + 1) / 2;
     float maxScroll = std::max(0.0f, float(rows) * (cardH + cardGap) - listH);
+    app.alarmsMaxScrollY = maxScroll;
+    app.alarmsTargetScrollY = std::max(0.0f, std::min(maxScroll, app.alarmsTargetScrollY));
     app.alarmsScrollY = std::max(0.0f, std::min(maxScroll, app.alarmsScrollY));
 
     const auto& sndOpts = getAlarmSoundOptions();
@@ -1273,13 +1294,14 @@ void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top
       float togX = delX - 8.0f - 48.0f;
       float pvX = togX - 8.0f - 40.0f;
 
-      // Preview speaker
+      // Preview speaker (clean button matching Toggle/Trash with zero drop shadow)
       gfx.drawFrostedPanel(vg, pvX, ayMid - 20.0f, 40.0f, 40.0f, 11.0f,
-                           {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.38f},
-                           {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f}, 1.0f, 0.05f);
+                           {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.34f},
+                           {165.0f / 255.0f, 180.0f / 255.0f, 252.0f / 255.0f, 0.22f},
+                           1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.25f);
       drawIcon(vg, IconId::VolumeOn, pvX + 20.0f, ayMid, 16.0f, {0.82f, 0.86f, 1.0f, 0.9f});
       if (isFocused && app.focusedAlarmAction == 0) {
-        gfx.drawFocusOutline(vg, pvX - 2.0f, ayMid - 22.0f, 44.0f, 44.0f, 12.0f, 0.95f);
+        gfx.drawFocusOutline(vg, pvX - 2.0f, ayMid - 22.0f, 44.0f, 44.0f, 12.0f, 0.95f, theme.accent);
       }
 
       // Toggle switch
@@ -1299,13 +1321,13 @@ void renderAlarmsView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float top
       nvgFillColor(vg, nvgRGB(255, 255, 255));
       nvgFill(vg);
       if (isFocused && app.focusedAlarmAction == 1) {
-        gfx.drawFocusOutline(vg, togX - 2.0f, ayMid - swH * 0.5f - 2.0f, 52.0f, swH + 4.0f, 16.0f, 0.95f);
+        gfx.drawFocusOutline(vg, togX - 2.0f, ayMid - swH * 0.5f - 2.0f, 52.0f, swH + 4.0f, 16.0f, 0.95f, theme.accent);
       }
 
       // Delete button
       drawIcon(vg, IconId::Trash, delX + 20.0f, ayMid, 16.0f, {0.72f, 0.78f, 0.98f, 0.72f});
       if (isFocused && app.focusedAlarmAction == 2) {
-        gfx.drawFocusOutline(vg, delX - 2.0f, ayMid - 22.0f, 44.0f, 44.0f, 12.0f, 0.95f);
+        gfx.drawFocusOutline(vg, delX - 2.0f, ayMid - 22.0f, 44.0f, 44.0f, 12.0f, 0.95f, theme.accent);
       }
 
       // Card clicks & action clicks
@@ -1693,8 +1715,9 @@ bool handleAlarmsX55(AppRuntime& app, X55Button btn) {
     int delta = (btn == X55Button::UP) ? -1 : 1;
     app.focusedAlarmIdx = (app.focusedAlarmIdx + delta + int(app.alarms.size())) % int(app.alarms.size());
     float rTop = float(app.focusedAlarmIdx / 2) * 136.0f;
-    if (rTop < app.alarmsScrollY) app.alarmsScrollY = rTop;
-    else if (rTop + 122.0f > app.alarmsScrollY + 380.0f) app.alarmsScrollY = rTop + 122.0f - 380.0f;
+    if (rTop < app.alarmsTargetScrollY) app.alarmsTargetScrollY = rTop;
+    else if (rTop + 122.0f > app.alarmsTargetScrollY + 380.0f) app.alarmsTargetScrollY = rTop + 122.0f - 380.0f;
+    app.alarmsTargetScrollY = std::max(0.0f, std::min(app.alarmsMaxScrollY, app.alarmsTargetScrollY));
     return true;
   }
   if (btn == X55Button::LEFT || btn == X55Button::RIGHT) {

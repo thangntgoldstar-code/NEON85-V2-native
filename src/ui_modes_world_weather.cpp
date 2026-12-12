@@ -195,7 +195,13 @@ void renderWorldClockView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float
     app.focusedWorldCityIdx = int(app.worldCities.size()) - 1;
   }
 
-  if (!app.worldMapOpen) {
+  float mapP = std::max(0.0f, std::min(1.0f, app.worldMapAnim));
+  float mapE = mapP < 0.5f ? 4.0f * mapP * mapP * mapP : 1.0f - std::pow(-2.0f * mapP + 2.0f, 3.0f) * 0.5f;
+
+  if (mapE < 0.995f) {
+    nvgSave(vg);
+    nvgTranslate(vg, -mapE * float(SCREEN_W), 0.0f);
+    nvgGlobalAlpha(vg, 1.0f - mapE);
     // --- LIST VIEW ---
     const float maxW = 1152.0f;
     const float x0 = (float(SCREEN_W) - maxW) * 0.5f;
@@ -327,7 +333,12 @@ void renderWorldClockView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float
 
       nvgRestore(vg);
     }
-  } else {
+    nvgRestore(vg);
+  }
+  if (mapE > 0.005f) {
+    nvgSave(vg);
+    nvgTranslate(vg, (1.0f - mapE) * float(SCREEN_W), 0.0f);
+    nvgGlobalAlpha(vg, mapE);
     // --- FULLSCREEN BORDERLESS DOTTED WORLD MAP ---
     const float barY = top + 6.0f;
 
@@ -389,7 +400,7 @@ void renderWorldClockView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float
     nvgBeginPath(vg);
     for (const auto& pt : app.worldMapDots) {
       auto sp = toScreen(pt.x, pt.y);
-      nvgCircle(vg, sp.first, sp.second, 2.15f * scale);
+      nvgCircle(vg, sp.first, sp.second, 1.95f * scale);
     }
     nvgFillColor(vg, theme.secondary.toNvg(0.35f));
     nvgFill(vg);
@@ -583,6 +594,7 @@ void renderWorldClockView(NVGcontext* vg, GlEffects& gfx, AppRuntime& app, float
         addCatalogCity(app, selCity);
       });
     }
+    nvgRestore(vg);
   }
 
   // --- SEARCH OVERLAY MODAL ---

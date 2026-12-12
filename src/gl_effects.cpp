@@ -405,27 +405,30 @@ void GlEffects::drawNeonGlowBox(NVGcontext* vg, float x, float y, float w, float
 
 void GlEffects::drawFrostedPanel(NVGcontext* vg, float x, float y, float w, float h, float radius,
                                  ColorRGBA tintColor, ColorRGBA borderColor, float borderWidth,
-                                 float topSheenAlpha, ColorRGBA shadowGlow, float shadowSpread) {
-  // Subtle ambient drop shadow matching Tailwind shadow-[0_10px_32px_rgba(2,5,21,0.45)]
-  NVGpaint dropShadow = nvgBoxGradient(
-      vg, x, y + 6.0f, w, h, radius, 26.0f,
-      nvgRGBAf(0.008f, 0.02f, 0.082f, 0.48f),
-      nvgRGBAf(0.008f, 0.02f, 0.082f, 0.0f));
-  nvgBeginPath(vg);
-  nvgRect(vg, x - 28.0f, y - 22.0f, w + 56.0f, h + 56.0f);
-  nvgRoundedRect(vg, x, y, w, h, radius);
-  nvgPathWinding(vg, NVG_HOLE);
-  nvgFillPaint(vg, dropShadow);
-  nvgFill(vg);
+                                 float topSheenAlpha, ColorRGBA shadowGlow, float shadowSpread,
+                                 float shadowAlpha, float blurOpacity) {
+  // Subtle ambient drop shadow
+  if (shadowAlpha > 0.002f) {
+    NVGpaint dropShadow = nvgBoxGradient(
+        vg, x, y + 4.0f, w, h, radius, 20.0f,
+        nvgRGBAf(0.008f, 0.02f, 0.082f, shadowAlpha),
+        nvgRGBAf(0.008f, 0.02f, 0.082f, 0.0f));
+    nvgBeginPath(vg);
+    nvgRect(vg, x - 24.0f, y - 18.0f, w + 48.0f, h + 46.0f);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgPathWinding(vg, NVG_HOLE);
+    nvgFillPaint(vg, dropShadow);
+    nvgFill(vg);
+  }
 
   if (shadowGlow.a > 0.002f && shadowSpread > 0.5f) {
     drawNeonGlowBox(vg, x, y, w, h, radius, shadowGlow, shadowSpread, 0.65f);
   }
 
   // Frosted blurred backdrop texture sampled inside rounded rect
-  if (blurFbB_ && blurFbB_->image >= 0) {
+  if (blurFbB_ && blurFbB_->image >= 0 && blurOpacity > 0.002f) {
     NVGpaint blurPaint = nvgImagePattern(vg, 0.0f, 0.0f, float(SCREEN_W), float(SCREEN_H),
-                                         0.0f, blurFbB_->image, 1.0f);
+                                         0.0f, blurFbB_->image, blurOpacity);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
     nvgFillPaint(vg, blurPaint);
@@ -462,12 +465,12 @@ void GlEffects::drawFrostedPanel(NVGcontext* vg, float x, float y, float w, floa
 }
 
 void GlEffects::drawFocusOutline(NVGcontext* vg, float x, float y, float w, float h, float radius,
-                                 float alpha) {
+                                 float alpha, ColorRGBA col) {
   float off = 2.0f;
   nvgBeginPath(vg);
   nvgRoundedRect(vg, x - off, y - off, w + off * 2.0f, h + off * 2.0f, radius + off);
   nvgStrokeWidth(vg, 2.0f);
-  nvgStrokeColor(vg, nvgRGBAf(1.0f, 1.0f, 1.0f, alpha));
+  nvgStrokeColor(vg, col.withAlpha(alpha).toNvg());
   nvgStroke(vg);
 }
 

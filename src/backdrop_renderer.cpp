@@ -769,7 +769,9 @@ void BackdropRenderer::drawAuroraBackdrop(NVGcontext* vg, GlEffects& fx, const P
                                std::cos(x * 0.009f + auroraTime_ * 0.9f);
       float colH = h * c.height * (0.68f + shimmer * 0.42f);
       float topY = std::max(4.0f, bottomY - colH);
-      float a = (ecoMode ? 0.45f : 1.0f) * c.alpha * (0.35f + striation * 0.65f) * (0.65f + shimmer * 0.45f);
+      float a = std::min(0.95f,
+                         (ecoMode ? 0.48f : 1.0f) * c.alpha * 1.24f *
+                             (0.35f + striation * 0.65f) * (0.65f + shimmer * 0.45f));
 
       float midY = bottomY - colH * 0.45f;
       NVGpaint g1 = nvgLinearGradient(vg, x, bottomY, x, midY,
@@ -787,7 +789,7 @@ void BackdropRenderer::drawAuroraBackdrop(NVGcontext* vg, GlEffects& fx, const P
       nvgFill(vg);
     }
   }
-  fx.endAuxBlurCaptureAndDraw(vg, 1, 0.92f * opacity);
+  fx.endAuxBlurCaptureAndDraw(vg, 1, std::min(1.0f, 0.98f * opacity));
 
   // Resume scene rendering in NanoVG
   nvgBeginFrame(vg, float(SCREEN_W), float(SCREEN_H), 1.0f);
@@ -813,7 +815,7 @@ void BackdropRenderer::drawAuroraBackdrop(NVGcontext* vg, GlEffects& fx, const P
     float bottomY = h * cur.baseY + (wave1 * 0.65f + wave2 * 0.35f) * cur.amp;
     float colH = h * cur.height * hScale;
     float topY = std::max(4.0f, bottomY - colH);
-    float ra = (ecoMode ? 0.10f : 0.41f) * pulse * opacity;
+    float ra = std::min(0.95f, (ecoMode ? 0.12f : 0.49f) * pulse * opacity);
 
     float midY = bottomY - colH * 0.55f;
     ColorRGBA colA = pickRole(cur.rA);
@@ -1728,11 +1730,14 @@ void BackdropRenderer::drawPrismBackdrop(NVGcontext* vg, const PaletteTheme& t, 
     float nx = -dy, ny = dx;
     float hw0 = b.width * 0.22f, hw1 = b.width * 1.35f;
     float ex = sx + dx * reach, ey = sy + dy * reach;
-    float ba = (ecoMode ? 0.45f : 1.0f) * b.alpha * breathe * opacity;
+    float ba = (ecoMode ? 0.45f : 1.0f) * b.alpha * 0.72f * breathe * opacity;
+    ColorRGBA cA = resolveRole(b.rA);
+    ColorRGBA cB = resolveRole(b.rB);
+    ColorRGBA cCenter = lerpColor(lerpColor(cA, cB, 0.5f), {1.0f, 1.0f, 1.0f, 1.0f}, 0.18f);
 
-    // Split lateral gradient left->center (colorA->white) and center->right (white->colorB)
+    // Split lateral gradient left->center (colorA->luminous core) and center->right (luminous core->colorB)
     NVGpaint gL = nvgLinearGradient(vg, sx + nx * hw1 * 0.55f, sy + ny * hw1 * 0.55f, sx, sy,
-                                    resolveRole(b.rA).toNvg(0.0f), hexColor("#e0f2fe", ba).toNvg());
+                                    cA.toNvg(0.0f), cCenter.toNvg(ba));
     nvgBeginPath(vg);
     nvgMoveTo(vg, sx + nx * hw0, sy + ny * hw0);
     nvgLineTo(vg, ex + nx * hw1, ey + ny * hw1);
@@ -1743,7 +1748,7 @@ void BackdropRenderer::drawPrismBackdrop(NVGcontext* vg, const PaletteTheme& t, 
     nvgFill(vg);
 
     NVGpaint gR = nvgLinearGradient(vg, sx, sy, sx - nx * hw1 * 0.55f, sy - ny * hw1 * 0.55f,
-                                    hexColor("#e0f2fe", ba).toNvg(), resolveRole(b.rB).toNvg(0.0f));
+                                    cCenter.toNvg(ba), cB.toNvg(0.0f));
     nvgBeginPath(vg);
     nvgMoveTo(vg, sx, sy);
     nvgLineTo(vg, ex, ey);

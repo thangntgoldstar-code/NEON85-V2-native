@@ -91,37 +91,26 @@ void drawSevenSegmentDigit(NVGcontext* vg, float x, float y, float w, char ch,
   }
 
   if (ci >= 0) {
-    // Soft outer & inner neon bloom behind lit segments
+    // Uniform rounded-miter neon halo hugging each lit segment (eliminates centroid-scale offset)
     if (!ecoMode) {
-      for (int pass = 0; pass < 2; ++pass) {
-        float expand = (pass == 0) ? 4.2f : 1.6f;
-        float passA = (pass == 0) ? 0.22f : 0.34f;
+      static constexpr float kHaloWidths[3] = {13.0f, 7.0f, 3.2f};
+      static constexpr float kHaloAlphas[3] = {0.07f, 0.14f, 0.24f};
+      nvgLineJoin(vg, NVG_ROUND);
+      for (int pass = 0; pass < 3; ++pass) {
         for (int s = 0; s < 7; ++s) {
           if (!kSegmentMap[ci][s]) continue;
-          // Compute centroid for outward glow expansion
-          float cx = 0.0f, cy = 0.0f;
-          for (int p = 0; p < 6; ++p) {
-            cx += kSegmentPolys[s][p * 2];
-            cy += kSegmentPolys[s][p * 2 + 1];
-          }
-          cx /= 6.0f;
-          cy /= 6.0f;
           nvgBeginPath(vg);
-          for (int p = 0; p < 6; ++p) {
-            float vx = kSegmentPolys[s][p * 2];
-            float vy = kSegmentPolys[s][p * 2 + 1];
-            float dx = vx - cx, dy = vy - cy;
-            float d = std::sqrt(dx * dx + dy * dy);
-            float ox = (d > 0.01f) ? vx + (dx / d) * expand : vx;
-            float oy = (d > 0.01f) ? vy + (dy / d) * expand : vy;
-            if (p == 0) nvgMoveTo(vg, ox, oy);
-            else nvgLineTo(vg, ox, oy);
+          nvgMoveTo(vg, kSegmentPolys[s][0], kSegmentPolys[s][1]);
+          for (int p = 1; p < 6; ++p) {
+            nvgLineTo(vg, kSegmentPolys[s][p * 2], kSegmentPolys[s][p * 2 + 1]);
           }
           nvgClosePath(vg);
-          nvgFillColor(vg, color.withAlpha(color.a * passA * alphaMul).toNvg());
-          nvgFill(vg);
+          nvgStrokeWidth(vg, kHaloWidths[pass]);
+          nvgStrokeColor(vg, color.withAlpha(color.a * kHaloAlphas[pass] * alphaMul).toNvg());
+          nvgStroke(vg);
         }
       }
+      nvgLineJoin(vg, NVG_MITER);
     }
 
     // Crisp lit segments
@@ -197,19 +186,17 @@ void drawNeonArcRing(NVGcontext* vg, float cx, float cy, float r, float startAng
                      float endAngle, float strokeW, ColorRGBA col, bool ecoMode) {
   if (endAngle <= startAngle + 0.0005f) return;
   if (!ecoMode) {
-    nvgBeginPath(vg);
-    nvgArc(vg, cx, cy, r, startAngle, endAngle, NVG_CW);
-    nvgStrokeWidth(vg, strokeW + 11.0f);
     nvgLineCap(vg, NVG_ROUND);
-    nvgStrokeColor(vg, col.withAlpha(0.14f).toNvg());
-    nvgStroke(vg);
-
-    nvgBeginPath(vg);
-    nvgArc(vg, cx, cy, r, startAngle, endAngle, NVG_CW);
-    nvgStrokeWidth(vg, strokeW + 5.0f);
-    nvgLineCap(vg, NVG_ROUND);
-    nvgStrokeColor(vg, col.withAlpha(0.28f).toNvg());
-    nvgStroke(vg);
+    for (int s = 6; s >= 0; --s) {
+      float u = float(s) / 6.0f;
+      float w = strokeW + 2.0f + u * 20.0f;
+      float a = 0.16f * std::exp(-2.8f * u * u);
+      nvgBeginPath(vg);
+      nvgArc(vg, cx, cy, r, startAngle, endAngle, NVG_CW);
+      nvgStrokeWidth(vg, w);
+      nvgStrokeColor(vg, col.withAlpha(col.a * a).toNvg());
+      nvgStroke(vg);
+    }
   }
 
   nvgBeginPath(vg);
@@ -223,12 +210,22 @@ void drawNeonArcRing(NVGcontext* vg, float cx, float cy, float r, float startAng
 void drawNeonDot(NVGcontext* vg, float cx, float cy, float r, ColorRGBA col,
                  bool ecoMode, float glowRadius) {
   if (!ecoMode && glowRadius > 1.0f) {
-    NVGpaint g = nvgRadialGradient(vg, cx, cy, r * 0.4f, r + glowRadius,
-                                   col.withAlpha(col.a * 0.72f).toNvg(),
-                                   col.withAlpha(0.0f).toNvg());
+    float rOuter = r + glowRadius * 0.85f;
+    NVGpaint gOut = nvgRadialGradient(vg, cx, cy, r * 0.9f, rOuter,
+                                      col.withAlpha(col.a * 0.16f).toNvg(),
+                                      col.withAlpha(0.0f).toNvg());
     nvgBeginPath(vg);
-    nvgCircle(vg, cx, cy, r + glowRadius);
-    nvgFillPaint(vg, g);
+    nvgCircle(vg, cx, cy, rOuter);
+    nvgFillPaint(vg, gOut);
+    nvgFill(vg);
+
+    float rInner = r + glowRadius * 0.40f;
+    NVGpaint gIn = nvgRadialGradient(vg, cx, cy, r * 0.7f, rInner,
+                                     col.withAlpha(col.a * 0.46f).toNvg(),
+                                     col.withAlpha(0.0f).toNvg());
+    nvgBeginPath(vg);
+    nvgCircle(vg, cx, cy, rInner);
+    nvgFillPaint(vg, gIn);
     nvgFill(vg);
   }
   nvgBeginPath(vg);
@@ -241,13 +238,13 @@ void drawNeonDot(NVGcontext* vg, float cx, float cy, float r, ColorRGBA col,
 // match CSS background-clip: text gradients (used by Minimal & GlassCrystal).
 void drawVerticalGradientChar(NVGcontext* vg, float x, float y, float ascentTop, float height,
                               const char* str, ColorRGBA topCol, ColorRGBA botCol) {
-  constexpr int kBands = 8;
+  constexpr int kBands = 64;
   float bandH = height / float(kBands);
   for (int i = 0; i < kBands; ++i) {
     float t = (float(i) + 0.5f) / float(kBands);
     ColorRGBA c = lerpColor(topCol, botCol, t);
     nvgSave(vg);
-    nvgIntersectScissor(vg, x - 120.0f, ascentTop + float(i) * bandH, 240.0f, bandH + 1.0f);
+    nvgIntersectScissor(vg, x - 140.0f, ascentTop + float(i) * bandH, 280.0f, bandH + 0.8f);
     nvgFillColor(vg, c.toNvg());
     nvgText(vg, x, y, str, nullptr);
     nvgRestore(vg);
@@ -1061,7 +1058,7 @@ void ClockFacesRenderer::renderMatrix(NVGcontext* vg, GlEffects& gfx, const Cloc
         float dcy = y + float(r) * (d + g) + rad;
         bool lit = (kMatrixFont[idx][r][c] == '1');
         if (lit) {
-          drawNeonDot(vg, dcx, dcy, rad, col, ecoMode, d * 0.65f);
+          drawNeonDot(vg, dcx, dcy, rad, col, ecoMode, d * 0.48f);
         } else {
           nvgBeginPath(vg);
           nvgCircle(vg, dcx, dcy, rad);
@@ -1230,8 +1227,8 @@ void ClockFacesRenderer::renderRadar(NVGcontext* vg, GlEffects& gfx, const Clock
     nvgTranslate(vg, gx, gy);
     nvgRotate(vg, ga + kPi * 0.5f);
     if (!ecoMode) {
-      nvgFontBlur(vg, 5.0f);
-      nvgFillColor(vg, theme.primary.withAlpha(0.65f).toNvg());
+      nvgFontBlur(vg, 2.5f);
+      nvgFillColor(vg, theme.primary.withAlpha(0.32f).toNvg());
       nvgText(vg, 0.0f, 0.0f, glyphs[gi].c_str(), nullptr);
     }
     nvgFontBlur(vg, 0.0f);
@@ -1311,12 +1308,13 @@ void ClockFacesRenderer::renderGlassDual(NVGcontext* vg, GlEffects& gfx, const C
   // Frosted panel matching bg-black/[0.04] + crisp rim + upper-left sheen
   gfx.drawFrostedPanel(vg, cardX, cardY, cardW, cardH, radius,
                        {0.0f, 0.0f, 0.0f, 0.04f},
-                       {1.0f, 1.0f, 1.0f, 0.20f}, 0.8f, 0.24f);
+                       {1.0f, 1.0f, 1.0f, 0.20f}, 0.8f, 0.20f,
+                       {0, 0, 0, 0}, 0.0f, 0.10f, 0.16f);
 
   // Subtle top-left bevel sheen
   nvgSave(vg);
   NVGpaint bevel = nvgLinearGradient(vg, cardX, cardY, cardX + cardW * 0.45f, cardY + cardH * 0.55f,
-                                     nvgRGBAf(1.0f, 1.0f, 1.0f, 0.09f),
+                                     nvgRGBAf(1.0f, 1.0f, 1.0f, 0.06f),
                                      nvgRGBAf(1.0f, 1.0f, 1.0f, 0.0f));
   nvgBeginPath(vg);
   nvgRoundedRect(vg, cardX, cardY, cardW, cardH, radius);
@@ -1518,12 +1516,13 @@ void ClockFacesRenderer::renderGlassCrystal(NVGcontext* vg, GlEffects& gfx, cons
 
   gfx.drawFrostedPanel(vg, cardX, cardY, cardW, cardH, radius,
                        {0.0f, 0.0f, 0.0f, 0.04f},
-                       {1.0f, 1.0f, 1.0f, 0.20f}, 0.8f, 0.24f);
+                       {1.0f, 1.0f, 1.0f, 0.20f}, 0.8f, 0.20f,
+                       {0, 0, 0, 0}, 0.0f, 0.08f, 0.16f);
 
   // Subtle upper-rim optical glass reflection
   nvgSave(vg);
   NVGpaint bevel = nvgLinearGradient(vg, cardX, cardY, cardX + cardW * 0.44f, cardY + cardH * 0.44f,
-                                     nvgRGBAf(1.0f, 1.0f, 1.0f, 0.09f),
+                                     nvgRGBAf(1.0f, 1.0f, 1.0f, 0.06f),
                                      nvgRGBAf(1.0f, 1.0f, 1.0f, 0.0f));
   nvgBeginPath(vg);
   nvgRoundedRect(vg, cardX, cardY, cardW, cardH, radius);
@@ -1553,21 +1552,24 @@ void ClockFacesRenderer::renderGlassCrystal(NVGcontext* vg, GlEffects& gfx, cons
   const float digStartX = cx - fullDigitSpanW * 0.5f;
   const float baseY = cardY + 234.0f;
 
-  // Multi-stop horizontal sweep gradient via scissor strips across digits
-  constexpr int kSweepSlices = 20;
+  // Multi-stop smooth horizontal sweep gradient via fine scissor strips across digits
+  constexpr int kSweepSlices = 96;
   float sliceW = fullDigitSpanW / float(kSweepSlices);
-  float midStop = std::max(0.02f, sweepFrac * 0.55f);
+  float midStop = sweepFrac * 0.55f;
   float featherEnd = std::min(1.0f, sweepFrac + 0.10f);
 
   auto sweepColorAt = [&](float u) -> ColorRGBA {
     ColorRGBA whiteStop = {1.0f, 1.0f, 1.0f, 0.95f};
     ColorRGBA dimStop = {1.0f, 1.0f, 1.0f, 0.52f};
-    if (u <= midStop) {
-      return lerpColor(whiteStop, theme.primary, clamp01(u / midStop));
-    } else if (u <= sweepFrac) {
-      return lerpColor(theme.primary, theme.accent, clamp01((u - midStop) / std::max(0.001f, sweepFrac - midStop)));
+    if (u <= sweepFrac) {
+      if (midStop > 0.002f && u <= midStop) {
+        return lerpColor(whiteStop, theme.primary, clamp01(u / midStop));
+      }
+      return lerpColor(theme.primary, theme.accent,
+                       clamp01((u - midStop) / std::max(0.002f, sweepFrac - midStop)));
     } else if (u <= featherEnd) {
-      return lerpColor(theme.accent, dimStop, clamp01((u - sweepFrac) / std::max(0.001f, featherEnd - sweepFrac)));
+      return lerpColor(theme.accent, dimStop,
+                       clamp01((u - sweepFrac) / std::max(0.002f, featherEnd - sweepFrac)));
     }
     return dimStop;
   };
@@ -1578,7 +1580,7 @@ void ClockFacesRenderer::renderGlassCrystal(NVGcontext* vg, GlEffects& gfx, cons
     ColorRGBA col = sweepColorAt(u);
 
     nvgSave(vg);
-    nvgIntersectScissor(vg, sx - 1.0f, cardY + 56.0f, sliceW + 2.0f, 210.0f);
+    nvgIntersectScissor(vg, sx - 0.5f, cardY + 52.0f, sliceW + 1.0f, 250.0f);
 
     nvgFontFaceId(vg, gfx.fonts().jakartaSemi);
     nvgFontSize(vg, digSize);
@@ -1882,15 +1884,15 @@ void ClockFacesRenderer::renderMinimal(NVGcontext* vg, GlEffects& gfx, const Clo
       char sb[2] = {0, 0};
       sb[0] = sl.prev;
       drawVerticalGradientChar(vg, px, baseY - (ecoMode ? 0.0f : 18.0f * ep),
-                               topBound - 24.0f, mainSize * 0.85f, sb,
+                               topBound - 32.0f, mainSize * 1.18f, sb,
                                cTop.withAlpha(1.0f - ep), cBot.withAlpha(1.0f - ep));
       sb[0] = sl.curr;
       drawVerticalGradientChar(vg, px, baseY + (ecoMode ? 0.0f : 18.0f * (1.0f - ep)),
-                               topBound - 24.0f, mainSize * 0.85f, sb,
+                               topBound - 32.0f, mainSize * 1.18f, sb,
                                cTop.withAlpha(ep), cBot.withAlpha(ep));
     } else {
       char sb[2] = {sl.curr, '\0'};
-      drawVerticalGradientChar(vg, px, baseY, topBound - 24.0f, mainSize * 0.85f, sb, cTop, cBot);
+      drawVerticalGradientChar(vg, px, baseY, topBound - 32.0f, mainSize * 1.18f, sb, cTop, cBot);
     }
   };
 

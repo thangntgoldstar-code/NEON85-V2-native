@@ -45,10 +45,16 @@ const std::vector<std::vector<LngLatPt>>& getContinentPolygons() {
       {{28, 41}, {42, 43}, {52, 40}, {56, 52}, {60, 68}, {85, 73}, {110, 75}, {140, 72}, {172, 66}, {164, 58}, {145, 54}, {140, 44}, {129, 35}, {122, 38}, {121, 30}, {114, 22}, {108, 16}, {109, 10}, {103, 2}, {99, 12}, {96, 17}, {90, 22}, {80, 8}, {72, 20}, {66, 25}, {57, 26}, {48, 30}, {38, 20}, {43, 13}, {34, 29}},
       // Japan
       {{130, 31}, {136, 34}, {141, 38}, {145, 44}, {140, 43}, {136, 37}, {131, 34}},
-      // SE Asia Maritime
-      {{96, 5}, {106, -7}, {118, -8}, {127, -6}, {126, 16}, {120, 18}, {115, 6}, {104, -2}},
-      // Australia
-      {{114, -22}, {122, -17}, {131, -12}, {136, -12}, {142, -11}, {146, -18}, {153, -27}, {150, -37}, {140, -38}, {132, -32}, {122, -34}, {115, -34}, {114, -28}},
+      // SE Asia Maritime (Sumatra/Java, Borneo, Sulawesi, Philippines split into Luzon + Visayas/Mindanao, Papua)
+      {{95, 5}, {104, -1}, {106, -6}, {114, -8}, {114, -7}, {105, -5}, {98, 2}},
+      {{109, 2}, {114, 4}, {118, 6}, {119, 1}, {116, -3}, {111, -3}},
+      {{119, 1}, {125, 1}, {123, -5}, {120, -5}},
+      {{120, 18}, {122, 18}, {123, 14}, {120, 14}},
+      {{123, 12}, {126, 10}, {126, 6}, {122, 6}, {122, 10}},
+      {{132, -2}, {141, -3}, {148, -9}, {144, -8}, {138, -6}, {134, -4}},
+      // Australia (Cape York, Gulf of Carpentaria, Great Australian Bight, SW/NW coast) + Tasmania
+      {{114, -22}, {122, -17}, {130, -12}, {136, -12}, {136, -15}, {140, -17}, {142, -11}, {146, -18}, {153, -26}, {152, -32}, {150, -37}, {144, -38}, {138, -35}, {135, -34}, {129, -32}, {122, -34}, {115, -34}, {114, -27}},
+      {{145, -41}, {148, -41}, {148, -43}, {146, -43}},
       // New Zealand
       {{167, -46}, {173, -43}, {178, -37}, {174, -35}, {172, -41}, {166, -45}},
   };
@@ -459,9 +465,9 @@ void initAppRuntime(AppRuntime& app, const std::string& appDir) {
 
   // Build world continent dot matrix
   const auto& polys = getContinentPolygons();
-  app.worldMapDots.reserve(1800);
-  for (float lat = 80.0f; lat >= -56.0f; lat -= 2.8f) {
-    for (float lng = -176.0f; lng <= 178.0f; lng += 2.9f) {
+  app.worldMapDots.reserve(2600);
+  for (float lat = 80.0f; lat >= -56.0f; lat -= 2.4f) {
+    for (float lng = -176.0f; lng <= 178.0f; lng += 2.5f) {
       for (const auto& poly : polys) {
         if (pointInPoly(lng, lat, poly)) {
           auto p = projectWorldToMap(lng, lat);
@@ -523,6 +529,33 @@ void updateAppRuntime(AppRuntime& app, float dtSec, int64_t steadyMs) {
   app.lastDtSec = dtSec;
   app.smoothTheme.update(app.settings.palette, app.paletteTransitionSec, dtSec);
   app.audio.update(dtSec);
+
+  // Live FPS smoothing + 1Hz system stats sampling (CPU / RAM / Temp)
+  float instFps = 1.0f / std::max(0.001f, dtSec);
+  app.sysStats.fps += (instFps - app.sysStats.fps) * std::min(1.0f, dtSec * 6.0f);
+  if (app.settings.showSysStats && (steadyMs - app.lastSysStatsPollMs >= 1000)) {
+    app.lastSysStatsPollMs = steadyMs;
+    float curFps = app.sysStats.fps;
+    app.sysStats = sampleSystemStats();
+    app.sysStats.fps = curFps;
+  }
+
+  // Smooth Stopwatch laps shrink/reveal transition (350ms)
+  float swTarget = app.swLaps.empty() ? 0.0f : 1.0f;
+  if (app.swLapsAnim < swTarget) app.swLapsAnim = std::min(swTarget, app.swLapsAnim + dtSec / 0.35f);
+  else if (app.swLapsAnim > swTarget) app.swLapsAnim = std::max(swTarget, app.swLapsAnim - dtSec / 0.35f);
+
+  // Smooth World Map slide transition (280ms)
+  float mapTarget = app.worldMapOpen ? 1.0f : 0.0f;
+  if (app.worldMapAnim < mapTarget) app.worldMapAnim = std::min(mapTarget, app.worldMapAnim + dtSec / 0.28f);
+  else if (app.worldMapAnim > mapTarget) app.worldMapAnim = std::max(mapTarget, app.worldMapAnim - dtSec / 0.28f);
+
+  // Smooth exponential scroll interpolation for Guide & Alarms
+  float scrollLerp = 1.0f - std::exp(-dtSec * 16.0f);
+  app.guideTargetScrollY = std::max(0.0f, std::min(app.guideMaxScrollY, app.guideTargetScrollY));
+  app.guideScrollY += (app.guideTargetScrollY - app.guideScrollY) * scrollLerp;
+  app.alarmsTargetScrollY = std::max(0.0f, std::min(app.alarmsMaxScrollY, app.alarmsTargetScrollY));
+  app.alarmsScrollY += (app.alarmsTargetScrollY - app.alarmsScrollY) * scrollLerp;
 
   // Settings drawer slide interpolation
   float targetSlide = app.settingsOpen ? 1.0f : 0.0f;
@@ -616,7 +649,7 @@ void handlePointerMove(AppRuntime& app, float x, float y) {
 void handleMouseWheel(AppRuntime& app, float deltaY) {
   float step = -deltaY * 36.0f;
   if (app.guideOpen) {
-    app.guideScrollY = std::max(0.0f, std::min(760.0f, app.guideScrollY + step));
+    app.guideTargetScrollY = std::max(0.0f, std::min(app.guideMaxScrollY, app.guideTargetScrollY + step));
     return;
   }
   if (app.settingsOpen) {
@@ -633,7 +666,7 @@ void handleMouseWheel(AppRuntime& app, float deltaY) {
     if (app.alarmModalOpen) {
       app.alarmSoundScrollY = std::max(0.0f, std::min(160.0f, app.alarmSoundScrollY + step));
     } else {
-      app.alarmsScrollY = std::max(0.0f, app.alarmsScrollY + step);
+      app.alarmsTargetScrollY = std::max(0.0f, std::min(app.alarmsMaxScrollY, app.alarmsTargetScrollY + step));
     }
   } else if (app.mode == AppMode::World) {
     if (app.worldSearchOpen) {

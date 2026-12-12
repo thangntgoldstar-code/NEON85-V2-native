@@ -249,6 +249,7 @@ ClockSettings loadSettings(const std::string& appDir) {
   s.hudMode = hudModeFromKey(root.str("hudMode", "auto"));
   s.buttonSound = root.boolean("buttonSound", s.buttonSound);
   s.xboxLayout = root.boolean("xboxLayout", s.xboxLayout);
+  s.showSysStats = root.boolean("showSysStats", s.showSysStats);
   return s;
 }
 
@@ -266,7 +267,8 @@ void saveSettings(const std::string& appDir, const ClockSettings& s) {
       << "  \"scanlines\": " << (s.scanlines ? "true" : "false") << ",\n"
       << "  \"hudMode\": " << jsonEscape(toKey(s.hudMode)) << ",\n"
       << "  \"buttonSound\": " << (s.buttonSound ? "true" : "false") << ",\n"
-      << "  \"xboxLayout\": " << (s.xboxLayout ? "true" : "false") << "\n"
+      << "  \"xboxLayout\": " << (s.xboxLayout ? "true" : "false") << ",\n"
+      << "  \"showSysStats\": " << (s.showSysStats ? "true" : "false") << "\n"
       << "}\n";
   writeFileText(appDir + "/data/settings.json", oss.str());
 }
@@ -426,6 +428,74 @@ BatteryStatusInfo readBatteryStatus() {
   }
   closedir(dir);
   return info;
+}
+
+SysStatsInfo sampleSystemStats() {
+  SysStatsInfo st;
+
+  // CPU % from /proc/stat delta
+  static uint64_t prevTotal = 0;
+  static uint64_t prevIdle = 0;
+  std::string statText = readFileText("/proc/stat");
+  if (!statText.empty()) {
+    std::istringstream iss(statText);
+    std::string cpuLbl;
+    uint64_t user = 0, nice = 0, sys = 0, idle = 0, iowait = 0, irq = 0, softirq = 0, steal = 0;
+    if ((iss >> cpuLbl >> user >> nice >> sys >> idle >> iowait >> irq >> softirq >> steal) &&
+        cpuLbl == "cpu") {
+      uint64_t idleAll = idle + iowait;
+      uint64_t totalAll = user + nice + sys + idle + iowait + irq + softirq + steal;
+      if (prevTotal > 0 && totalAll > prevTotal) {
+        uint64_t dTotal = totalAll - prevTotal;
+        uint64_t dIdle = (idleAll >= prevIdle) ? (idleAll - prevIdle) : 0;
+        float busy = float(dTotal > dIdle ? (dTotal - dIdle) : 0) * 100.0f / float(dTotal);
+        if (busy < 0.0f) busy = 0.0f;
+        if (busy > 100.0f) busy = 100.0f;
+        st.cpuPct = busy;
+      }
+      prevTotal = totalAll;
+      prevIdle = idleAll;
+    }
+  }
+
+  // RAM usage from /proc/meminfo
+  std::string memText = readFileText("/proc/meminfo");
+  if (!memText.empty()) {
+    long totalKb = 0, availKb = 0, freeKb = 0, buffersKb = 0, cachedKb = 0;
+    std::istringstream iss(memText);
+    std::string line;
+    while (std::getline(iss, line)) {
+      long val = 0;
+      if (std::sscanf(line.c_str(), "MemTotal: %ld", &val) == 1) totalKb = val;
+      else if (std::sscanf(line.c_str(), "MemAvailable: %ld", &val) == 1) availKb = val;
+      else if (std::sscanf(line.c_str(), "MemFree: %ld", &val) == 1) freeKb = val;
+      else if (std::sscanf(line.c_str(), "Buffers: %ld", &val) == 1) buffersKb = val;
+      else if (std::sscanf(line.c_str(), "Cached: %ld", &val) == 1) cachedKb = val;
+    }
+    if (totalKb > 0) {
+      long freeAll = (availKb > 0) ? availKb : (freeKb + buffersKb + cachedKb);
+      long usedKb = (totalKb > freeAll) ? (totalKb - freeAll) : 0;
+      st.ramTotalMb = int(totalKb / 1024);
+      st.ramUsedMb = int(usedKb / 1024);
+      st.ramPct = float(usedKb) * 100.0f / float(totalKb);
+    }
+  }
+
+  // SoC Temperature from /sys/class/thermal/thermal_zone*/temp
+  for (int z = 0; z < 6; ++z) {
+    std::string path = "/sys/class/thermal/thermal_zone" + std::to_string(z) + "/temp";
+    std::string tStr = readFileText(path);
+    if (tStr.empty()) continue;
+    long raw = std::atol(tStr.c_str());
+    float c = (raw > 1000) ? (float(raw) / 1000.0f) : float(raw);
+    if (c >= 5.0f && c <= 125.0f) {
+      st.tempC = c;
+      st.hasTemp = true;
+      break;
+    }
+  }
+
+  return st;
 }
 
 } // namespace neon85

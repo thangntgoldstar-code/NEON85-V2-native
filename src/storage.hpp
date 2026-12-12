@@ -22,5 +22,6 @@ WeatherLocation loadWeatherLocation(const std::string& appDir);
 void saveWeatherLocation(const std::string& appDir, const WeatherLocation& loc);
 
 BatteryStatusInfo readBatteryStatus();
+SysStatsInfo sampleSystemStats();
 
 } // namespace neon85

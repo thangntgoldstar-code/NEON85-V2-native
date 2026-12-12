@@ -212,6 +212,16 @@ struct BatteryStatusInfo {
   bool supported = false;
 };
 
+struct SysStatsInfo {
+  float cpuPct = 0.0f;
+  float ramPct = 0.0f;
+  int ramUsedMb = 0;
+  int ramTotalMb = 0;
+  float tempC = 0.0f;
+  bool hasTemp = false;
+  float fps = 60.0f;
+};
+
 struct StopwatchLapRecord {
   int id = 0;
   int64_t lapMs = 0;
@@ -231,6 +241,7 @@ struct ClockSettings {
   HudVisibilityMode hudMode = HudVisibilityMode::Auto;
   bool buttonSound = true;
   bool xboxLayout = false;
+  bool showSysStats = false;
 };
 
 // Catalog & conversion helpers (implemented in theme.cpp)

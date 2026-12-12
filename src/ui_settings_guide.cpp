@@ -144,7 +144,7 @@ std::vector<DrawerNavItem> buildSettingsNavItems(AppRuntime& app) {
     tickAndSave();
   }});
 
-  // 4. Toggles (6 toggles — NO x55Frame on native X55!)
+  // 4. Toggles (7 toggles — NO x55Frame on native X55!)
   items.push_back({NavSec::Toggles, 1, 0, 0, [&app, tickAndSave]() {
     app.settings.is24Hour = !app.settings.is24Hour;
     tickAndSave();
@@ -171,18 +171,32 @@ std::vector<DrawerNavItem> buildSettingsNavItems(AppRuntime& app) {
     app.settings.xboxLayout = !app.settings.xboxLayout;
     tickAndSave();
   }});
+  items.push_back({NavSec::Toggles, 1, 0, 0, [&app, tickAndSave]() {
+    app.settings.showSysStats = !app.settings.showSysStats;
+    if (app.settings.showSysStats) app.lastSysStatsPollMs = -1000000;
+    tickAndSave();
+  }});
 
-  // 5. Guide & About
+  // 5. Guide & About (unified 2-tab Guide modal)
   items.push_back({NavSec::Guide, 1, 0, 0, [&app]() {
     if (app.settings.buttonSound) app.audio.playUiTick();
     app.settingsOpen = false;
     app.guideTab = 0;
     app.guideScrollY = 0.0f;
+    app.guideTargetScrollY = 0.0f;
+    app.guideTabChangedMs = app.steadyMs;
+    app.guideTabDir = -1;
     app.guideOpen = true;
   }});
   items.push_back({NavSec::Guide, 1, 0, 0, [&app]() {
     if (app.settings.buttonSound) app.audio.playUiTick();
-    app.settingsAboutOpen = true;
+    app.settingsOpen = false;
+    app.guideTab = 1;
+    app.guideScrollY = 0.0f;
+    app.guideTargetScrollY = 0.0f;
+    app.guideTabChangedMs = app.steadyMs;
+    app.guideTabDir = 1;
+    app.guideOpen = true;
   }});
 
   return items;
@@ -254,8 +268,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
   nvgFill(vg);
   if (app.settingsOpen) {
     pushClick(app, 0.0f, 0.0f, float(SCREEN_W), float(SCREEN_H), [&app]() {
-      if (app.settingsAboutOpen) app.settingsAboutOpen = false;
-      else app.settingsOpen = false;
+      app.settingsOpen = false;
     });
   }
 
@@ -516,20 +529,21 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     y += ah + 20.0f;
   }
 
-  // --- Section 4: Toggles (6 items — NO x55Frame) ---
+  // --- Section 4: Toggles (7 items — NO x55Frame) ---
   {
     struct TogSpec {
       IconId icon; ColorRGBA col; const char* lbl; const char* desc; bool val;
     };
-    const TogSpec kTogs[6] = {
+    const TogSpec kTogs[7] = {
         {IconId::Clock, theme.accent, "Định dạng 24 giờ", "Tắt để hiển thị AM / PM (12 giờ)", app.settings.is24Hour},
         {IconId::Sparkles, theme.primary, "Hiển thị giây", "Kim giây quét mượt hoặc số giây", app.settings.showSeconds},
         {IconId::BatteryCharging, hexColor("#6ee7b7"), "Tiết kiệm pin tối ưu (Eco)", "Giảm độ sáng neon và tạm dừng hiệu ứng nền", app.settings.ecoMode},
         {IconId::TvCrt, hexColor("#a5b4fc"), "Vân quét CRT hoài cổ", "Lớp phủ màn hình retro thập niên 80", app.settings.scanlines},
         {IconId::VolumeOn, theme.accent, "Âm thanh phím & Nhạc nền", "Tiếng phím bấm và nhạc nền theo từng phông nền", app.settings.buttonSound},
         {IconId::Gamepad, theme.primary, "Đảo nút tay cầm kiểu Xbox", "Mặc định chuẩn X55 (A phải, B dưới). Bật nếu dùng tay cầm Xbox", app.settings.xboxLayout},
+        {IconId::Sliders, theme.secondary, "Hiển thị thông số hệ thống", "Hiện FPS cạnh pin và CPU, RAM, Nhiệt độ góc phải", app.settings.showSysStats},
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
       bool foc = registerNavGeom(y, 62.0f);
       auto cb = navItems[navIdx - 1].onActivate;
       float th = drawToggleRow(vg, gfx, app, panelX + padX, y, innerW, kTogs[i].icon, kTogs[i].col,
@@ -552,7 +566,7 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     struct FootBtn { IconId icon; const char* lbl; const char* desc; };
     static const FootBtn kFoot[2] = {
         {IconId::HelpCircle, "Hướng dẫn nút bấm X55", "Xem toàn bộ chức năng D-Pad, XYAB, L1/L2, R1/R2, SELECT & START"},
-        {IconId::Info, "Giới thiệu (About)", "Thông tin ứng dụng NEON85 · Đồng hồ & Tiện ích Powkiddy X55"},
+        {IconId::Info, "Giới thiệu (About)", "Thông tin phiên bản v10.0 · Tác giả & Hướng dẫn nhạc/font"},
     };
     for (int i = 0; i < 2; ++i) {
       float fh = 58.0f;
@@ -590,95 +604,9 @@ void renderSettingsDrawer(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
   app.settingsScrollY = std::max(0.0f, std::min(app.settingsMaxScrollY, app.settingsScrollY));
 
   nvgRestore(vg);
-
-  // About Modal inside Settings
-  if (app.settingsOpen && app.settingsAboutOpen) {
-    nvgBeginPath(vg);
-    nvgRect(vg, 0.0f, 0.0f, float(SCREEN_W), float(SCREEN_H));
-    nvgFillColor(vg, nvgRGBAf(2.0f / 255.0f, 5.0f / 255.0f, 21.0f / 255.0f, 0.55f));
-    nvgFill(vg);
-    pushClick(app, 0.0f, 0.0f, float(SCREEN_W), float(SCREEN_H), [&app]() { app.settingsAboutOpen = false; });
-
-    const float mw = 512.0f, mh = 408.0f;
-    const float mx = (float(SCREEN_W) - mw) * 0.5f;
-    const float my = (float(SCREEN_H) - mh) * 0.5f;
-    gfx.drawFrostedPanel(vg, mx, my, mw, mh, 18.0f,
-                         {8.0f / 255.0f, 17.0f / 255.0f, 61.0f / 255.0f, 0.84f},
-                         theme.primary.withAlpha(0.45f), 1.2f, 0.12f);
-    pushClick(app, mx, my, mw, mh, []() {});
-
-    gfx.drawFrostedPanel(vg, mx + 22.0f, my + 20.0f, 38.0f, 38.0f, 11.0f,
-                         theme.primary.withAlpha(0.16f), theme.primary.withAlpha(0.55f), 1.0f, 0.06f);
-    drawIcon(vg, IconId::Info, mx + 41.0f, my + 39.0f, 18.0f, theme.primary);
-    nvgFontFaceId(vg, f.jakartaSemi);
-    nvgFontSize(vg, 17.5f);
-    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-    nvgFillColor(vg, nvgRGB(255, 255, 255));
-    nvgText(vg, mx + 72.0f, my + 20.0f, "NEON85 · X55 Desk Clock", nullptr);
-    nvgFontFaceId(vg, f.jakartaMedium);
-    nvgFontSize(vg, 12.0f);
-    nvgFillColor(vg, nvgRGBAf(0.78f, 0.82f, 0.99f, 0.78f));
-    nvgText(vg, mx + 72.0f, my + 43.0f, "Đồng hồ & Tiện ích tối ưu cho Powkiddy X55 (1280×720)", nullptr);
-
-    drawIcon(vg, IconId::CloseX, mx + mw - 28.0f, my + 34.0f, 18.0f, {0.78f, 0.82f, 0.99f, 0.85f});
-    pushClick(app, mx + mw - 46.0f, my + 16.0f, 36.0f, 36.0f, [&app]() { app.settingsAboutOpen = false; });
-
-    nvgFontFaceId(vg, f.jakartaMedium);
-    nvgFontSize(vg, 13.0f);
-    nvgFillColor(vg, nvgRGBAf(0.88f, 0.91f, 1.0f, 0.92f));
-    nvgText(vg, mx + 22.0f, my + 82.0f, "Ứng dụng đồng hồ để bàn phong cách ánh sáng chuyển động,", nullptr);
-    nvgText(vg, mx + 22.0f, my + 100.0f, "thiết kế riêng cho màn hình 16:9 Powkiddy X55 (ROCKNIX).", nullptr);
-
-    gfx.drawFrostedPanel(vg, mx + 22.0f, my + 128.0f, mw - 44.0f, 204.0f, 12.0f,
-                         {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.45f},
-                         {0.65f, 0.71f, 0.99f, 0.20f}, 1.0f, 0.05f);
-    nvgFontFaceId(vg, f.jakartaSemi);
-    nvgFontSize(vg, 13.0f);
-    nvgFillColor(vg, nvgRGB(255, 255, 255));
-    nvgText(vg, mx + 36.0f, my + 142.0f, "Tính năng nổi bật", nullptr);
-
-    static const char* kAboutBullets[6] = {
-        "· 10 kiểu mặt đồng hồ (Số Neon, Thanh Sáng Rơi, Kính Mờ, Thủy Tinh...)",
-        "· 14 phông nền đồ họa động kèm nhạc nền tổng hợp riêng",
-        "· 18 bảng màu chuyển sắc & chế độ Tiết kiệm pin (Eco)",
-        "· Lịch Vạn Niên Âm · Dương Việt Nam chuẩn xác & Can Chi từng ngày",
-        "· Thời tiết toàn màn hình kèm dự báo 5 ngày từ Open-Meteo",
-        "· Bấm giờ, Đếm lùi, Báo thức tùy chỉnh & Giờ quốc tế trên Bản đồ thế giới",
-    };
-    nvgFontFaceId(vg, f.jakartaMedium);
-    nvgFontSize(vg, 12.0f);
-    nvgFillColor(vg, nvgRGBAf(0.88f, 0.91f, 1.0f, 0.88f));
-    for (int i = 0; i < 6; ++i) {
-      nvgText(vg, mx + 36.0f, my + 168.0f + float(i) * 24.0f, kAboutBullets[i], nullptr);
-    }
-
-    nvgFontSize(vg, 12.0f);
-    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-    nvgFillColor(vg, nvgRGBAf(0.78f, 0.82f, 0.99f, 0.78f));
-    nvgText(vg, mx + 22.0f, my + mh - 32.0f, "Nhấn A hoặc B để quay lại menu", nullptr);
-
-    float clsW = 96.0f, clsH = 36.0f;
-    float clsX = mx + mw - 22.0f - clsW, clsY = my + mh - 50.0f;
-    drawGlassButton(vg, gfx, clsX, clsY, clsW, clsH, 10.0f, theme, true, false, false, false, app.settings.ecoMode);
-    nvgFontFaceId(vg, f.jakartaSemi);
-    nvgFontSize(vg, 13.0f);
-    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-    nvgFillColor(vg, nvgRGB(255, 255, 255));
-    nvgText(vg, clsX + clsW * 0.5f, clsY + clsH * 0.5f, "Đóng (B)", nullptr);
-    pushClick(app, clsX, clsY, clsW, clsH, [&app]() { app.settingsAboutOpen = false; });
-  }
 }
 
 bool handleSettingsX55(AppRuntime& app, X55Button btn) {
-  if (app.settingsAboutOpen) {
-    if (btn == X55Button::A || btn == X55Button::B || btn == X55Button::START) {
-      if (app.settings.buttonSound) app.audio.playUiTick();
-      app.settingsAboutOpen = false;
-      return true;
-    }
-    return true;
-  }
-
   auto items = buildSettingsNavItems(app);
   int n = int(items.size());
   if (n == 0) return false;
@@ -719,7 +647,7 @@ bool handleSettingsX55(AppRuntime& app, X55Button btn) {
     }
     checkItem(y, 42.0f);
     y += 42.0f + 20.0f;
-    for (int i = 0; i < 6; ++i) { checkItem(y, 62.0f); y += 70.0f; }
+    for (int i = 0; i < 7; ++i) { checkItem(y, 62.0f); y += 70.0f; }
     y += 18.0f;
     for (int i = 0; i < 2; ++i) { checkItem(y, 58.0f); y += 66.0f; }
   };
@@ -792,6 +720,9 @@ bool handleSettingsX55(AppRuntime& app, X55Button btn) {
     app.settingsOpen = false;
     app.guideTab = 0;
     app.guideScrollY = 0.0f;
+    app.guideTargetScrollY = 0.0f;
+    app.guideTabChangedMs = app.steadyMs;
+    app.guideTabDir = -1;
     app.guideOpen = true;
     return true;
   }
@@ -865,8 +796,11 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
   pushClick(app, mx + 24.0f, tabBarY + 4.0f, t0W, 30.0f, [&app]() {
     if (app.guideTab != 0) {
       if (app.settings.buttonSound) app.audio.playUiTick();
+      app.guideTabDir = -1;
+      app.guideTabChangedMs = app.steadyMs;
       app.guideTab = 0;
       app.guideScrollY = 0.0f;
+      app.guideTargetScrollY = 0.0f;
     }
   });
 
@@ -879,8 +813,11 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
   pushClick(app, mx + 24.0f + t0W + 4.0f, tabBarY + 4.0f, t1W, 30.0f, [&app]() {
     if (app.guideTab != 1) {
       if (app.settings.buttonSound) app.audio.playUiTick();
+      app.guideTabDir = 1;
+      app.guideTabChangedMs = app.steadyMs;
       app.guideTab = 1;
       app.guideScrollY = 0.0f;
+      app.guideTargetScrollY = 0.0f;
     }
   });
 
@@ -890,10 +827,25 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
   nvgFillColor(vg, nvgRGBAf(0.78f, 0.82f, 0.99f, 0.72f));
   nvgText(vg, mx + mw - 20.0f, tabBarY + 19.0f, "D-Pad ← / → để chuyển tab mượt mà", nullptr);
 
-  // Scroll viewport
+  // Scroll viewport + smooth 220ms tab slide transition
   const float vpX = mx + 20.0f, vpY = tabBarY + 50.0f, vpW = mw - 40.0f, vpH = mh - (vpY - my) - 56.0f;
   nvgSave(vg);
   nvgIntersectScissor(vg, vpX - 2.0f, vpY, vpW + 4.0f, vpH);
+
+  float tabSlideX = 0.0f;
+  float tabAlpha = 1.0f;
+  int64_t tAge = app.steadyMs - app.guideTabChangedMs;
+  if (tAge >= 0 && tAge < 220) {
+    float p = float(tAge) / 220.0f;
+    float ease = 1.0f - std::pow(1.0f - p, 3.0f);
+    tabSlideX = (1.0f - ease) * 32.0f * float(app.guideTabDir);
+    tabAlpha = 0.25f + 0.75f * ease;
+  }
+
+  nvgSave(vg);
+  nvgTranslate(vg, tabSlideX, 0.0f);
+  nvgGlobalAlpha(vg, tabAlpha);
+
   float y = vpY - app.guideScrollY;
   float startY = y;
 
@@ -977,7 +929,7 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     y += 50.0f;
   } else {
     // --- TAB 1: ABOUT & AUDIO/FONTS GUIDE ---
-    gfx.drawFrostedPanel(vg, vpX, y, vpW, 92.0f, 12.0f,
+    gfx.drawFrostedPanel(vg, vpX, y, vpW, 112.0f, 12.0f,
                          {11.0f / 255.0f, 22.0f / 255.0f, 77.0f / 255.0f, 0.36f},
                          {0.65f, 0.71f, 0.99f, 0.20f}, 1.0f, 0.05f);
     drawIcon(vg, IconId::Sparkles, vpX + 20.0f, y + 20.0f, 16.0f, theme.primary);
@@ -985,7 +937,17 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     nvgFontSize(vg, 14.0f);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, nvgRGB(255, 255, 255));
-    nvgText(vg, vpX + 36.0f, y + 20.0f, "NEON85 — Đồng hồ & Tiện ích Powkiddy X55", nullptr);
+    const char* heroTitle = "NEON85 — Đồng hồ & Tiện ích Powkiddy X55";
+    nvgText(vg, vpX + 36.0f, y + 20.0f, heroTitle, nullptr);
+    float titleW = nvgTextBounds(vg, 0.0f, 0.0f, heroTitle, nullptr, nullptr);
+    gfx.drawFrostedPanel(vg, vpX + 46.0f + titleW, y + 10.0f, 48.0f, 20.0f, 6.0f,
+                         theme.primary.withAlpha(0.22f), theme.primary.withAlpha(0.55f),
+                         1.0f, 0.04f, {0, 0, 0, 0}, 0.0f, 0.0f, 0.20f);
+    nvgFontFaceId(vg, f.orbitronBold);
+    nvgFontSize(vg, 10.5f);
+    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgFillColor(vg, theme.primary.toNvg(1.0f));
+    nvgText(vg, vpX + 70.0f + titleW, y + 20.0f, "v10.0", nullptr);
 
     nvgFontFaceId(vg, f.jakartaMedium);
     nvgFontSize(vg, 12.5f);
@@ -995,7 +957,11 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
             "Ứng dụng đồng hồ để bàn phong cách ánh sáng chuyển động, thiết kế chuẩn 16:9 (1280×720) cho", nullptr);
     nvgText(vg, vpX + 14.0f, y + 58.0f,
             "Powkiddy X55 (ROCKNIX / PortMaster). Mọi cài đặt lưu gọn trong thư mục app, không sinh rác.", nullptr);
-    y += 104.0f;
+    nvgFontFaceId(vg, f.jakartaSemi);
+    nvgFontSize(vg, 12.0f);
+    nvgFillColor(vg, theme.accent.toNvg(0.95f));
+    nvgText(vg, vpX + 14.0f, y + 82.0f, "Tác giả: Nguyễn Mai Thăng · Zalo: 0981224492", nullptr);
+    y += 124.0f;
 
     float cW = (vpW - 12.0f) * 0.5f;
     gfx.drawFrostedPanel(vg, vpX, y, cW, 126.0f, 12.0f,
@@ -1097,7 +1063,11 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
     y += audH + 12.0f;
   }
 
+  nvgRestore(vg);
+
   float maxScroll = std::max(0.0f, (y - startY) - vpH);
+  app.guideMaxScrollY = maxScroll;
+  app.guideTargetScrollY = std::max(0.0f, std::min(maxScroll, app.guideTargetScrollY));
   app.guideScrollY = std::max(0.0f, std::min(maxScroll, app.guideScrollY));
   nvgRestore(vg);
 
@@ -1129,16 +1099,19 @@ void renderGuideModal(NVGcontext* vg, GlEffects& gfx, AppRuntime& app) {
 bool handleGuideX55(AppRuntime& app, X55Button btn) {
   if (btn == X55Button::LEFT || btn == X55Button::RIGHT) {
     if (app.settings.buttonSound) app.audio.playUiTick();
+    app.guideTabDir = (btn == X55Button::RIGHT) ? 1 : -1;
+    app.guideTabChangedMs = app.steadyMs;
     app.guideTab = (app.guideTab == 0) ? 1 : 0;
     app.guideScrollY = 0.0f;
+    app.guideTargetScrollY = 0.0f;
     return true;
   }
   if (btn == X55Button::UP) {
-    app.guideScrollY = std::max(0.0f, app.guideScrollY - 120.0f);
+    app.guideTargetScrollY = std::max(0.0f, app.guideTargetScrollY - 120.0f);
     return true;
   }
   if (btn == X55Button::DOWN) {
-    app.guideScrollY = std::min(760.0f, app.guideScrollY + 120.0f);
+    app.guideTargetScrollY = std::min(app.guideMaxScrollY, app.guideTargetScrollY + 120.0f);
     return true;
   }
   if (btn == X55Button::A || btn == X55Button::B || btn == X55Button::SELECT || btn == X55Button::START) {
@@ -1350,7 +1323,7 @@ void renderBottomDockAndBattery(NVGcontext* vg, GlEffects& gfx, AppRuntime& app)
   const auto& theme = app.smoothTheme.current();
   const auto& f = gfx.fonts();
 
-  // Battery Indicator Bottom-Left
+  // Battery Indicator + Optional FPS / System Stats (obeys hudAllAlpha)
   nvgSave(vg);
   nvgGlobalAlpha(vg, app.hudAllAlpha * 0.90f);
   ColorRGBA batCol = app.battery.charging
@@ -1371,6 +1344,33 @@ void renderBottomDockAndBattery(NVGcontext* vg, GlEffects& gfx, AppRuntime& app)
   nvgText(vg, bx + 25.0f, by + 1.5f, batBuf, nullptr);
   nvgFillColor(vg, batCol.toNvg(1.0f));
   nvgText(vg, bx + 25.0f, by, batBuf, nullptr);
+
+  if (app.settings.showSysStats) {
+    float batW = nvgTextBounds(vg, 0.0f, 0.0f, batBuf, nullptr, nullptr);
+    char fpsBuf[24];
+    std::snprintf(fpsBuf, sizeof(fpsBuf), "· %d FPS", int(std::lround(app.sysStats.fps)));
+    nvgFontFaceId(vg, f.monoSemi);
+    nvgFontSize(vg, 11.5f);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgFillColor(vg, nvgRGBAf(0.01f, 0.02f, 0.08f, 0.65f));
+    nvgText(vg, bx + 32.0f + batW, by + 1.5f, fpsBuf, nullptr);
+    nvgFillColor(vg, nvgRGBAf(0.78f, 0.86f, 1.0f, 0.85f));
+    nvgText(vg, bx + 32.0f + batW, by, fpsBuf, nullptr);
+
+    char tempBuf[24] = "";
+    if (app.sysStats.hasTemp) {
+      std::snprintf(tempBuf, sizeof(tempBuf), " · %.0f°C", app.sysStats.tempC);
+    }
+    char sysBuf[96];
+    std::snprintf(sysBuf, sizeof(sysBuf), "CPU %.0f%% · RAM %.0f%% (%dM)%s",
+                  app.sysStats.cpuPct, app.sysStats.ramPct,
+                  app.sysStats.ramUsedMb, tempBuf);
+    nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+    nvgFillColor(vg, nvgRGBAf(0.01f, 0.02f, 0.08f, 0.65f));
+    nvgText(vg, float(SCREEN_W) - 18.0f, by + 1.5f, sysBuf, nullptr);
+    nvgFillColor(vg, nvgRGBAf(0.78f, 0.86f, 1.0f, 0.85f));
+    nvgText(vg, float(SCREEN_W) - 18.0f, by, sysBuf, nullptr);
+  }
   nvgRestore(vg);
 
   // Clock Style Selector Strip (in Clock mode when HUD secondary controls visible)
@@ -1843,6 +1843,9 @@ void handleX55Button(AppRuntime& app, X55Button btn) {
       if (app.settings.buttonSound) app.audio.playUiTick();
       app.guideTab = 0;
       app.guideScrollY = 0.0f;
+      app.guideTargetScrollY = 0.0f;
+      app.guideTabChangedMs = app.steadyMs;
+      app.guideTabDir = -1;
       app.guideOpen = true;
     } else if (btn == X55Button::A) {
       app.settings.buttonSound = !app.settings.buttonSound;

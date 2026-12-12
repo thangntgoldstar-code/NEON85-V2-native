@@ -38,6 +38,8 @@ struct AppRuntime {
   AudioEngine audio;
   WeatherClient weather;
   BatteryStatusInfo battery{};
+  SysStatsInfo sysStats{};
+  int64_t lastSysStatsPollMs = -1000000;
 
   // Current live time
   ClockTimeInfo clockTime{};
@@ -59,6 +61,8 @@ struct AppRuntime {
   bool guideOpen = false;
   int guideTab = 0; // 0=guide, 1=about
   float guideScrollY = 0.0f;
+  float guideTargetScrollY = 0.0f;
+  float guideMaxScrollY = 0.0f;
   int64_t guideTabChangedMs = -10000;
   int guideTabDir = 1;
 
@@ -90,6 +94,7 @@ struct AppRuntime {
   int64_t swStartedMs = 0;
   std::vector<StopwatchLapRecord> swLaps;
   float swLapsScrollY = 0.0f;
+  float swLapsAnim = 0.0f; // 0..1 smooth shrink/reveal transition
 
   // Timer state
   int timerTotalSec = 300;
@@ -107,6 +112,8 @@ struct AppRuntime {
   int focusedAlarmIdx = 0;
   int focusedAlarmAction = 1; // 0=preview, 1=toggle, 2=delete
   float alarmsScrollY = 0.0f;
+  float alarmsTargetScrollY = 0.0f;
+  float alarmsMaxScrollY = 0.0f;
 
   // Create Alarm modal
   bool alarmModalOpen = false;
@@ -129,6 +136,7 @@ struct AppRuntime {
 
   // WorldClock state
   bool worldMapOpen = false;
+  float worldMapAnim = 0.0f; // 0=list, 1=map smooth slide transition
   int focusedWorldCityIdx = 0;
   float worldListScrollY = 0.0f;
   int selectedMapCityIdx = 0;
@@ -148,7 +156,6 @@ struct AppRuntime {
   bool settingsDpadActive = false;
   float settingsScrollY = 0.0f;
   float settingsMaxScrollY = 0.0f;
-  bool settingsAboutOpen = false;
 
   // Precomputed world dot-matrix coordinates in SVG map viewBox (0..1000, 10..440)
   struct MapPt { float x; float y; };
